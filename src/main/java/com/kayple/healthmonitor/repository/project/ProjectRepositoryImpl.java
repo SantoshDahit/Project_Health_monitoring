@@ -1,0 +1,36 @@
+package com.kayple.healthmonitor.repository.project;
+
+import com.kayple.healthmonitor.entity.Project;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+
+@Repository
+@RequiredArgsConstructor
+public class ProjectRepositoryImpl implements ProjectRepository{
+
+    private final ProjectJpaRepository projectJpaRepository;
+
+    @Override
+    public Project save(Project project) {
+        return projectJpaRepository.save(project);
+    }
+
+    @Override
+    public Page<Project> search(Pageable pageable) {
+        return projectJpaRepository.findAll(pageable);
+    }
+
+    @Override
+    public Optional<Project> findByCode(String code) {
+        return projectJpaRepository.findByCode(code);
+    }
+
+    @Override
+    public Optional<Project> findByDomainName(String domainName) {
+        return projectJpaRepository.findByDomainName(domainName);
+    }
+}

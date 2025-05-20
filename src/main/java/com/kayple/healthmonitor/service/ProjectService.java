@@ -1,0 +1,39 @@
+package com.kayple.healthmonitor.service;
+
+import com.kayple.healthmonitor.entity.Project;
+import com.kayple.healthmonitor.repository.project.ProjectJpaRepository;
+import com.kayple.healthmonitor.repository.project.ProjectRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class ProjectService {
+
+    private final ProjectRepository projectRepository;
+    private final ProjectJpaRepository projectJpaRepository;
+
+    @Transactional
+    public Project save (String name, String domainName, Boolean isMonitoring){
+        Project project = new Project(name, domainName, isMonitoring);
+        return projectRepository.save(project);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Project> search (Pageable pageable) {
+        return projectRepository.search(pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Project getByCode (String code) {
+        return projectJpaRepository.findByCode(code).orElseThrow(() -> new IllegalArgumentException("Project not found"));
+    }
+
+    @Transactional(readOnly = true)
+    public Project getNullableProjectByDomainName(String domainName) {
+        return projectRepository.findByDomainName(domainName).orElse(null);
+    }
+}

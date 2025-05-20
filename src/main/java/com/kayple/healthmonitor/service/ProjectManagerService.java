@@ -1,0 +1,29 @@
+package com.kayple.healthmonitor.service;
+
+import com.kayple.healthmonitor.entity.Manager;
+import com.kayple.healthmonitor.entity.Project;
+import com.kayple.healthmonitor.entity.ProjectManager;
+import com.kayple.healthmonitor.repository.projectManager.ProjectManagerRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@RequiredArgsConstructor
+@Service
+public class ProjectManagerService {
+
+    private final ProjectManagerRepository projectManagerRepository;
+
+    @Transactional
+    public ProjectManager save (Manager manager, Project project){
+        ProjectManager projectManager = new ProjectManager(manager, project);
+        return projectManagerRepository.save(projectManager);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProjectManager> search (Pageable pageable) {
+        return projectManagerRepository.search(pageable);
+    }
+}

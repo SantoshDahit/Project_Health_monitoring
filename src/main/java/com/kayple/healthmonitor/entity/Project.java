@@ -1,0 +1,40 @@
+package com.kayple.healthmonitor.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.util.UUID;
+
+@Entity
+@Table(name = "project")
+@Getter
+@AllArgsConstructor
+@NoArgsConstructor
+public class Project extends BaseEntity{
+
+    @Id
+    @Column(name = "code", updatable = false, nullable = false)
+    private String code;
+
+    @Column(name = "name")
+    private String name;
+
+    @Column(name = "domain_name")
+    private String domainName;
+
+    @Column(name = "is_monitoring")
+    private Boolean isMonitoring;
+
+    public Project(String name, String domainName, Boolean isMonitoring) {
+        this.code = UUID.randomUUID().toString();
+        this.name = name;
+        this.domainName = domainName;
+        this.isMonitoring = isMonitoring;
+    }
+
+}
