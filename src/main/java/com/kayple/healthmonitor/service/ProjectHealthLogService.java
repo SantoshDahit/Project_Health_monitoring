@@ -3,12 +3,14 @@ package com.kayple.healthmonitor.service;
 import com.kayple.healthmonitor.constant.HealthStatus;
 import com.kayple.healthmonitor.entity.Project;
 import com.kayple.healthmonitor.entity.ProjectHealthLog;
-import com.kayple.healthmonitor.mapper.ProjectHealthLogMapper;
-import com.kayple.healthmonitor.repository.projectHealthLog.project.ProjectHealthLogRepository;
+import com.kayple.healthmonitor.repository.projectHealthLog.ProjectHealthLogRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +25,12 @@ public class ProjectHealthLogService {
 
     public Page<ProjectHealthLog> search (Pageable pageable) {
         return projectHealthLogRepository.search(pageable);
+    }
+
+
+    @Transactional(readOnly = true)
+    public List<ProjectHealthLog> getLastNLogs(String projectCode, int n){
+        return projectHealthLogRepository.findTopNByProjectIdOrderByCreatedAtDesc(projectCode, n);
     }
 
 

@@ -1,4 +1,4 @@
-package com.kayple.healthmonitor.repository.projectHealthLog.project;
+package com.kayple.healthmonitor.repository.projectHealthLog;
 
 import com.kayple.healthmonitor.entity.ProjectHealthLog;
 import lombok.RequiredArgsConstructor;
@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -13,6 +14,7 @@ import java.util.Optional;
 public class ProjectHealthLogRepositoryImpl implements ProjectHealthLogRepository {
 
     private final ProjectHealthLogJpaRepository projectHealthLogJpaRepository;
+    private final ProjectHealthLogQueryRepository projectHealthLogQueryRepository;
 
     @Override
     public ProjectHealthLog save(ProjectHealthLog projectHealthLog) {
@@ -27,5 +29,10 @@ public class ProjectHealthLogRepositoryImpl implements ProjectHealthLogRepositor
     @Override
     public Optional<ProjectHealthLog> findByCode(String code) {
         return projectHealthLogJpaRepository.findByCode(code);
+    }
+
+    @Override
+    public List<ProjectHealthLog> findTopNByProjectIdOrderByCreatedAtDesc(String projectCode, int n) {
+        return projectHealthLogQueryRepository.findTopNByProjectIdOrderByCreatedAtDesc(projectCode, n);
     }
 }

@@ -1,4 +1,4 @@
-package com.kayple.healthmonitor.repository.projectHealthLog.project;
+package com.kayple.healthmonitor.repository.projectHealthLog;
 
 import com.kayple.healthmonitor.entity.ProjectHealthLog;
 import org.springframework.data.jpa.repository.JpaRepository;

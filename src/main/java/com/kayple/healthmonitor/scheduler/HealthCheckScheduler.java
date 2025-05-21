@@ -2,7 +2,6 @@ package com.kayple.healthmonitor.scheduler;
 
 import com.kayple.healthmonitor.constant.HealthStatus;
 import com.kayple.healthmonitor.entity.Project;
-import com.kayple.healthmonitor.entity.ProjectHealthLog;
 import com.kayple.healthmonitor.service.ProjectHealthLogService;
 import com.kayple.healthmonitor.service.ProjectService;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +20,7 @@ public class HealthCheckScheduler {
     private final ProjectService projectService;
     private final ProjectHealthLogService projectHealthLogService;
 
-    @Scheduled(fixedRate = 180000)
+    @Scheduled(fixedRate = 20000)
     public void checkAllProjectsHealth() {
         List<Project> projects = projectService.getAllProjects();
 

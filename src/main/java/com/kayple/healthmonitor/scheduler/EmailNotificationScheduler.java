@@ -1,0 +1,66 @@
+package com.kayple.healthmonitor.scheduler;
+
+import com.kayple.healthmonitor.constant.HealthStatus;
+import com.kayple.healthmonitor.entity.Manager;
+import com.kayple.healthmonitor.entity.Project;
+import com.kayple.healthmonitor.entity.ProjectHealthLog;
+import com.kayple.healthmonitor.service.EmailNotificationService;
+import com.kayple.healthmonitor.service.ProjectHealthLogService;
+import com.kayple.healthmonitor.service.ProjectManagerService;
+import com.kayple.healthmonitor.service.ProjectService;
+import com.kayple.healthmonitor.util.EmailUtil;
+import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+
+@Component
+@RequiredArgsConstructor
+public class EmailNotificationScheduler {
+
+    private final EmailNotificationService emailNotificationService;
+    private final EmailUtil emailUtil;
+    private final ProjectHealthLogService projectHealthLogService;
+    private final ProjectManagerService projectManagerService;
+    private final ProjectService projectService;
+
+
+    @Scheduled(fixedRate = 180000)
+    public void sendNotifications() {
+        List<Project> projects = projectService.getAllProjects();
+
+        for (Project project : projects) {
+            sendNotificationIfUnstable(project);
+        }
+    }
+
+
+    public void sendNotificationIfUnstable(Project project) {
+        List<ProjectHealthLog> recentLogs = projectHealthLogService.getLastNLogs(project.getCode(), 10);
+
+        long downCount = recentLogs.stream()
+                .filter(log -> log.getStatus() == HealthStatus.DOWN)
+                .count();
+
+        if (downCount > 2) {
+            List<Manager> managerList = projectManagerService.getManagerListByProjectCode(project.getCode());
+            for (Manager manager : managerList) {
+                String title = "⚠️ Health Alert: Project " + project.getName();
+                String subject = String.format(
+                        "Dear %s,\n\nProject [%s] has failed health checks %d times out of the last 10.\n" +
+                                "Please check the health endpoint at %s\n\nRegards,\nHealth Monitor System",
+                        manager.getName(),
+                        project.getName(),
+                        downCount,
+                        project.getDomainName() + "/actuator/health"
+                );
+
+                emailNotificationService.sendNotification(manager.getEmail(), title, subject);
+                emailUtil.sendEmail(manager.getEmail(), title, subject);
+            }
+        }
+
+
+    }
+}

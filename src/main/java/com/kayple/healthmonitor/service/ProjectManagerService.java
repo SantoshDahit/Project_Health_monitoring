@@ -10,6 +10,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @RequiredArgsConstructor
 @Service
 public class ProjectManagerService {
@@ -31,5 +33,10 @@ public class ProjectManagerService {
     @Transactional(readOnly = true)
     public ProjectManager getNullableProjectManagerByManagerCodeAndProjectCode(String managerCode, String projectCode){
         return projectManagerRepository.findByManagerCodeAndProjectCode(managerCode, projectCode).orElse(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Manager> getManagerListByProjectCode(String projectCode) {
+        return projectManagerRepository.findManagersByProjectCode(projectCode);
     }
 }
