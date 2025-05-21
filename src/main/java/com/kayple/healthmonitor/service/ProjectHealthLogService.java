@@ -10,6 +10,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -18,20 +19,27 @@ public class ProjectHealthLogService {
 
     private final ProjectHealthLogRepository projectHealthLogRepository;
 
-    public ProjectHealthLog save (Project project, HealthStatus status, int responseTimeMs){
+    @Transactional
+    public ProjectHealthLog save(Project project, HealthStatus status, int responseTimeMs) {
         ProjectHealthLog projectHealthLog = new ProjectHealthLog(project, status, responseTimeMs);
         return projectHealthLogRepository.save(projectHealthLog);
     }
 
-    public Page<ProjectHealthLog> search (Pageable pageable) {
+    @Transactional(readOnly = true)
+    public Page<ProjectHealthLog> search(Pageable pageable) {
         return projectHealthLogRepository.search(pageable);
     }
 
 
     @Transactional(readOnly = true)
-    public List<ProjectHealthLog> getLastNLogs(String projectCode, int n){
+    public List<ProjectHealthLog> getLastNLogs(String projectCode, int n) {
         return projectHealthLogRepository.findTopNByProjectIdOrderByCreatedAtDesc(projectCode, n);
     }
 
+    @Transactional
+    public void deleteLogsOlderThanDays(int days) {
+        LocalDateTime cutOffDate = LocalDateTime.now().minusDays(days);
+        projectHealthLogRepository.deleteByCreatedAtBefore(cutOffDate);
+    }
 
 }
