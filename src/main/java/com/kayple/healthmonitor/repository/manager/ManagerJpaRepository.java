@@ -7,4 +7,6 @@ import java.util.Optional;
 
 public interface ManagerJpaRepository extends JpaRepository<Manager, String> {
     Optional<Manager> findByCode(String code);
+
+    Optional<Manager> findByEmail(String email);
 }

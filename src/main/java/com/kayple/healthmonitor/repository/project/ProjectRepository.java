@@ -4,6 +4,7 @@ import com.kayple.healthmonitor.entity.Project;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface ProjectRepository {
@@ -12,4 +13,5 @@ public interface ProjectRepository {
     Page<Project> search(Pageable pageable);
     Optional<Project> findByCode(String code);
     Optional<Project> findByDomainName(String domainName);
+    List<Project> findAll();
 }

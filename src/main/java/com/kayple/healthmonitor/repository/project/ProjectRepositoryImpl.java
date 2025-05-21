@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -30,7 +31,13 @@ public class ProjectRepositoryImpl implements ProjectRepository{
     }
 
     @Override
+    public List<Project> findAll() {
+        return projectJpaRepository.findAll();
+    }
+
+    @Override
     public Optional<Project> findByDomainName(String domainName) {
         return projectJpaRepository.findByDomainName(domainName);
     }
+
 }

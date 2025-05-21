@@ -1,6 +1,8 @@
 package com.kayple.healthmonitor.service;
 
 import com.kayple.healthmonitor.entity.Project;
+import com.kayple.healthmonitor.exception.ApiException;
+import com.kayple.healthmonitor.exception.ErrorCode;
 import com.kayple.healthmonitor.repository.project.ProjectJpaRepository;
 import com.kayple.healthmonitor.repository.project.ProjectRepository;
 import lombok.RequiredArgsConstructor;
@@ -8,6 +10,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -18,8 +23,14 @@ public class ProjectService {
 
     @Transactional
     public Project save (String name, String domainName, Boolean isMonitoring){
-        Project project = new Project(name, domainName, isMonitoring);
-        return projectRepository.save(project);
+
+        Project project = getNullableProjectByDomainName(domainName);
+        if(!Objects.isNull(project)){
+            throw new ApiException(ErrorCode.PROJECT_ALREADY_EXIST);
+        }
+
+        Project newProject = new Project(name, domainName, isMonitoring);
+        return projectRepository.save(newProject);
     }
 
     @Transactional(readOnly = true)
@@ -29,11 +40,21 @@ public class ProjectService {
 
     @Transactional(readOnly = true)
     public Project getByCode (String code) {
-        return projectJpaRepository.findByCode(code).orElseThrow(() -> new IllegalArgumentException("Project not found"));
+        return projectJpaRepository.findByCode(code).orElseThrow(() -> new ApiException(ErrorCode.PROJECT_NOT_FOUND));
     }
 
     @Transactional(readOnly = true)
     public Project getNullableProjectByDomainName(String domainName) {
         return projectRepository.findByDomainName(domainName).orElse(null);
+    }
+
+    @Transactional(readOnly = true)
+    public Project getByDomainName(String domainName) {
+        return projectRepository.findByDomainName(domainName).orElseThrow(() -> new ApiException(ErrorCode.PROJECT_NOT_FOUND));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Project> getAllProjects() {
+        return projectRepository.findAll();
     }
 }

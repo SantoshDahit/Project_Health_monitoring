@@ -18,6 +18,7 @@ public class ProjectManagerService {
 
     @Transactional
     public ProjectManager save (Manager manager, Project project){
+
         ProjectManager projectManager = new ProjectManager(manager, project);
         return projectManagerRepository.save(projectManager);
     }
@@ -25,5 +26,10 @@ public class ProjectManagerService {
     @Transactional(readOnly = true)
     public Page<ProjectManager> search (Pageable pageable) {
         return projectManagerRepository.search(pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public ProjectManager getNullableProjectManagerByManagerCodeAndProjectCode(String managerCode, String projectCode){
+        return projectManagerRepository.findByManagerCodeAndProjectCode(managerCode, projectCode).orElse(null);
     }
 }

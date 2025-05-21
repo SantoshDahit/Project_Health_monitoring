@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 public class ProjectHealthLogService {
 
     private final ProjectHealthLogRepository projectHealthLogRepository;
-    private final ProjectHealthLogMapper projectHealthLogMapper;
 
     public ProjectHealthLog save (Project project, HealthStatus status, int responseTimeMs){
         ProjectHealthLog projectHealthLog = new ProjectHealthLog(project, status, responseTimeMs);

@@ -15,8 +15,8 @@ public class ProjectHealthLogController {
 
     private final ProjectHealthLogFacade projectHealthLogFacade;
 
-    @PostMapping("/check/domain")
-    public ProjectHealthLogDto.Response save (@RequestParam String domainName){
-        return projectHealthLogFacade.performHealthCheck(domainName);
-    }
+//    @PostMapping("/check/domain")
+//    public ProjectHealthLogDto.Response save (@RequestParam String domainName){
+//        return projectHealthLogFacade.performHealthCheck(domainName);
+//    }
 }

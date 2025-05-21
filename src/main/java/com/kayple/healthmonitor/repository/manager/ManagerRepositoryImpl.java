@@ -27,4 +27,9 @@ public class ManagerRepositoryImpl implements ManagerRepository {
     public Page<Manager> findAll(Pageable pageable) {
         return managerJpaRepository.findAll(pageable);
     }
+
+    @Override
+    public Optional<Manager> findByEmail(String email) {
+        return managerJpaRepository.findByEmail(email);
+    }
 }

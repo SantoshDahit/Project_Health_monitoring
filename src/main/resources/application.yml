@@ -40,6 +40,17 @@ spring:
     username: ${LOCAL_DB_USERNAME}
     password: ${LOCAL_DB_PASSWORD}
 
+  mail:
+    host: smpt.gmail.com
+    port: 587
+    username: dev@bosc.club
+    password: ptbz iqdn bpxa ytgj
+    properties:
+      mail:
+        smtp:
+          auth:
+            starttls:
+              enable: true
 
 
 logging:
@@ -64,15 +75,7 @@ spring:
       on-profile: actuator
 
 management:
-  endpoint:
-    health:
-      show-details: always     # show component-level status (like db, disk, etc.)
   endpoints:
     web:
       exposure:
-        include: "*"           # expose all endpoints, or you can use: health, info, metrics etc.
-  health:
-    diskspace:
-      enabled: true
-    db:
-      enabled: true
+        include: health

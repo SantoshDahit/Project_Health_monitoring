@@ -10,4 +10,6 @@ public interface ManagerRepository {
     Optional<Manager> findByCode(String code);
     Manager save (Manager manager);
     Page<Manager> findAll(Pageable pageable);
+
+    Optional<Manager> findByEmail(String email);
 }
