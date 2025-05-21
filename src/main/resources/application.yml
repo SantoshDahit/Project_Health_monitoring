@@ -41,16 +41,16 @@ spring:
     password: ${LOCAL_DB_PASSWORD}
 
   mail:
-    host: smpt.gmail.com
+    host: smtp.gmail.com
     port: 587
     username: dev@bosc.club
     password: ptbz iqdn bpxa ytgj
     properties:
       mail:
         smtp:
-          auth:
-            starttls:
-              enable: true
+          auth: true
+          starttls:
+            enable: true
 
 
 logging:
@@ -69,11 +69,6 @@ server:
 
 
 --- #actuator
-spring:
-  config:
-    activate:
-      on-profile: actuator
-
 management:
   endpoints:
     web:

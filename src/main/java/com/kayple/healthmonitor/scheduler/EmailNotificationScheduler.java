@@ -53,7 +53,7 @@ public class EmailNotificationScheduler {
                         manager.getName(),
                         project.getName(),
                         downCount,
-                        project.getDomainName() + "/actuator/health"
+                        project.getDomainName()
                 );
 
                 emailNotificationService.sendNotification(manager.getEmail(), title, subject);

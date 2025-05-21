@@ -49,11 +49,6 @@ public class ProjectService {
     }
 
     @Transactional(readOnly = true)
-    public Project getByDomainName(String domainName) {
-        return projectRepository.findByDomainName(domainName).orElseThrow(() -> new ApiException(ErrorCode.PROJECT_NOT_FOUND));
-    }
-
-    @Transactional(readOnly = true)
     public List<Project> getAllProjects() {
         return projectRepository.findAll();
     }
