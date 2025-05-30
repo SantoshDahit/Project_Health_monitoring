@@ -19,12 +19,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
-      image_tag: ${{steps.set_outputs.outputs.image_tag}}
+      image_tag: ${{ steps.set_outputs.outputs.image_tag }}
     steps:
       - name: Checkout dev branch
         uses: actions/checkout@v3
         with:
-          ref: ${{env.PROFILE}}
+          ref: ${{ env.PROFILE }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v3
@@ -36,16 +36,16 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build application jar
-        run: ./gradlew clean build -x test
+        run: ./gradlew clean build --build-cache --parallel -x test
 
       - name: Set image tags
         run: |
-          # creating tag by current date (YYYY.mm.dd)
-          DATE_TAG=$(date +'%Y.%m.%d)
-          
-          # Tag combining environment and date (in the format dev.2025.03.11)
-          DATED_TAG="${{env.DOCKER_HUB_USERNAME}}/${{env.PROJECT_NAME}}-${{env.APPLICATION_NAME}}:${{env.PROFILE}}.$DATE_TAG"
-          
+          # 현재 날짜로 태그 생성 (YYYY.MM.DD 형식)
+          DATE_TAG=$(date +'%Y.%m.%d')
+
+          # 환경과 날짜를 조합한 태그 (dev.2025.03.11 형식)
+          DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
+
           echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
           echo "DATE_TAG=$DATE_TAG" >> $GITHUB_ENV
           
@@ -59,13 +59,13 @@ jobs:
 
       - name: Debug IMAGE_TAG
         run: |
-          echo "DEBUG: IMAGE_TAG=${{env.DATED_TAG}}"
+          echo "DEBUG: IMAGE_TAG=${{ env.DATED_TAG }}"
 
       - name: Docker Hub Login
         uses: docker/login-action@v2
         with:
-          username: ${{env.DOCKER_HUB_USERNAME}}
-          password: ${{secrets.DOCKER_HUB_ACCESS_TOKEN}}
+          username: ${{ env.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
       - name: Docker Hub Publish
         run: |
@@ -146,8 +146,8 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
-            echo "🚀 Deploying new container on reomte dev server for ${{ env.PROFILE }}..."
-            
+            echo "🚀 Deploying new container on remote dev server for ${{ env.PROFILE }}..."
+
             # Docker Hub login
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
               
