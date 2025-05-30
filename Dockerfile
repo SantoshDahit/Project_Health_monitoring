@@ -1,6 +1,24 @@
-FROM openjdk:17
+# 1단계: Gradle 빌드
+FROM gradle:7.6-jdk17-alpine AS builder
 
-ARG JAR_FILE_PATH=build/libs/*.jar
-COPY ${JAR_FILE_PATH} api.jar
+WORKDIR /app
+COPY . .
 
-ENTRYPOINT ["java", "-jar", "-Djava.net.preferIPv4Stack=true", "api.jar"]
+# jar 생성 (test 제외)
+RUN gradle build -x test
+
+# 2단계: 실행 전용
+FROM eclipse-temurin:17-jdk AS runtime
+
+
+# 비-root 유저 생성 (보안 강화)
+RUN apk update && apk upgrade && \
+    addgroup -S appgroup && adduser -S appuser -G appgroup
+USER appuser
+
+WORKDIR /app
+
+# 실행에 필요한 jar만 복사
+COPY --from=builder /app/build/libs/*.jar app.jar
+
+ENTRYPOINT ["java", "-jar", "-Djava.net.preferIPv4Stack=true", "app.jar"]
