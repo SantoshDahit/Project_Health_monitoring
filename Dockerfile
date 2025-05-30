@@ -10,10 +10,10 @@ RUN gradle build -x test
 # 2단계: 실행 전용
 FROM eclipse-temurin:17-jdk AS runtime
 
-
 # 비-root 유저 생성 (보안 강화)
-RUN apk update && apk upgrade && \
-    addgroup -S appgroup && adduser -S appuser -G appgroup
+
+RUN apt-get update && apt-get upgrade -y && \
+    groupadd -r appgroup && useradd -r -g appgroup appuser
 USER appuser
 
 WORKDIR /app
