@@ -33,4 +33,4 @@ logging:
 
 
 server:
-  port: ${PORT}
+  port: 8080
