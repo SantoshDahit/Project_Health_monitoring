@@ -1,0 +1,46 @@
+spring:
+  config:
+    activate:
+      on-profile: common
+
+  jpa:
+    open-in-view: false
+    properties:
+      hibernate:
+        default_batch_fetch_size: 1000
+        jdbc:
+          time_zone: Asia/Seoul
+
+    generate-ddl: true
+    hibernate:
+      ddl-auto: validate
+
+  jackson:
+    time-zone: Asia/Seoul
+    deserialization:
+      fail-on-unexpected-view-properties: true
+
+  mvc:
+    format:
+      date: yyyy-MM-dd
+      time: HH:mm
+      date-time: yyyy-MM-dd HH:mm:ss
+
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: santoshdahit455@gmail.com
+    password: ${EMAIL_PASSWORD}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+--- #actuator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
