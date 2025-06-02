@@ -15,6 +15,10 @@ public class ProjectDto {
     ) {
     }
 
+    public record PatchRequest(
+            Boolean isMonitoring
+    ){}
+
     @Getter
     public static class Response {
         private String code;

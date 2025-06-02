@@ -37,4 +37,9 @@ public class ProjectController {
     public ProjectStatusDto getProjectStatus (@PathVariable String projectCode) {
         return projectFacade.getProjectStatusByCode(projectCode);
     }
+
+    @PatchMapping("/{projectCode}")
+    public ProjectDto.Response update (@PathVariable String projectCode, @RequestBody ProjectDto.PatchRequest patchRequest) {
+        return projectFacade.update(projectCode, patchRequest);
+    }
 }

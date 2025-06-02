@@ -6,50 +6,63 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <h1>👨‍💼 Add Manager</h1>
-  <form id="managerForm">
-    <input type="text" id="managerName" placeholder="Manager Name" required />
-    <input type="email" id="managerEmail" placeholder="Manager Email" required />
-    <button type="submit">Add Manager</button>
-    <p id="successMsg" class="success" style="display:none;">Manager added successfully!</p>
-    <p id="errorMsg" class="error" style="display: none; color: red"> </p>
-  </form>
-  <table><thead><tr><th>Name</th><th>Email</th><th>Created At</th></tr></thead><tbody id="managerList"></tbody></table>
-  <div class="back-button"><button onclick="location.href='healthLog.html'">← Back</button></div>
-  <script src="api.js"></script>
-  <script>
-    const list = document.getElementById('managerList');
-    const form = document.getElementById('managerForm');
-    const msg = document.getElementById('successMsg');
+<h1>👨‍💼 Add Manager</h1>
 
-    function loadManagers() {
-      fetchData('/v1/managers/search').then(data => {
-        list.innerHTML = '';
-        data.content.forEach(m => {
-          const row = document.createElement('tr');
-          row.innerHTML = `<td>${m.name}</td><td>${m.email}</td><td>${m.createdAt}</td>`;
-          list.appendChild(row);
-        });
-      });
-    }
+<form id="managerForm">
+  <input type="text" id="managerName" placeholder="Manager Name" required />
+  <input type="email" id="managerEmail" placeholder="Manager Email" required />
+  <button type="submit">Add Manager</button>
+</form>
 
-    form.addEventListener('submit', function(e) {
-      e.preventDefault();
-      const name = document.getElementById('managerName').value;
-      const email = document.getElementById('managerEmail').value;
+<table>
+  <thead>
+  <tr><th>Name</th><th>Email</th><th>Created At</th></tr>
+  </thead>
+  <tbody id="managerList"></tbody>
+</table>
 
-      const successMsg = document.getElementById('successMsg');
-      const errorMsg = document.getElementById('errorMsg');
+<div class="back-button">
+  <button onclick="location.href='healthLog.html'">← Back</button>
+</div>
 
-      fetchData('/v1/managers', 'POST', { name, email }).then(() => {
-        msg.style.display = 'block';
-        form.reset();
-        loadManagers();
-        setTimeout(() => msg.style.display = 'none', 3000);
+<script src="api.js"></script>
+<script>
+  const list = document.getElementById('managerList');
+  const form = document.getElementById('managerForm');
+
+  function loadManagers() {
+    fetchData('/v1/managers/search').then(data => {
+      list.innerHTML = '';
+      data.content.forEach(m => {
+        const row = document.createElement('tr');
+        row.innerHTML = `<td>${m.name}</td><td>${m.email}</td><td>${m.createdAt}</td>`;
+        list.appendChild(row);
       });
     });
+  }
 
-    loadManagers();
-  </script>
+  form.addEventListener('submit', function(e) {
+    e.preventDefault();
+    const name = document.getElementById('managerName').value;
+    const email = document.getElementById('managerEmail').value;
+
+    fetchData('/v1/managers', 'POST', { name, email })
+            .then(() => {
+              alert('✅ Manager added successfully!');
+              form.reset();
+              loadManagers();
+            })
+            .catch(err => {
+              try {
+                const parsed = JSON.parse(err.message);
+                alert(parsed.message || parsed.messageEnglish || '⚠️ 오류가 발생했습니다.');
+              } catch (e) {
+                alert(err.message || '⚠️ 오류가 발생했습니다.');
+              }
+            });
+  });
+
+  loadManagers();
+</script>
 </body>
 </html>

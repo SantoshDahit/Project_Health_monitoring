@@ -36,6 +36,7 @@ public class ProjectFacade {
         return projectService.search(pageable).map(projectMapper::toResponse);
     }
 
+    @Transactional(readOnly = true)
     public List<ProjectStatusDto> getAllProjectsStatus() {
         List<Project> projects = projectService.getAllProjects();
         List<ProjectStatusDto> results = new ArrayList<>();
@@ -77,5 +78,11 @@ public class ProjectFacade {
 
         ProjectDto.Response projectDto = projectMapper.toResponse(project);
         return new ProjectStatusDto(projectDto, status, responseTimeMs, LocalDateTime.now());
+    }
+
+    @Transactional
+    public ProjectDto.Response update (String code, ProjectDto.PatchRequest patchRequest) {
+        Project project = projectService.updateMonitoring(code, patchRequest.isMonitoring());
+        return projectMapper.toResponse(project);
     }
 }

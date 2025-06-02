@@ -23,7 +23,7 @@
           card.className = 'card ' + (log.status === 'UP' ? 'up' : 'down');
           card.style.cursor ='pointer';
           card.onclick = () => {
-            window.location.href = '/projects.html'
+            window.location.href = `projectStatus.html?projectCode=${log.project.code}`;
           };
 
           const checkedAT = log.checkedAt

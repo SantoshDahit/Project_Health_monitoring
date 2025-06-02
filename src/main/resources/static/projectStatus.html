@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Project Status</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+<h1>📊 Project Status</h1>
+<div class="center-container">
+    <div id="projectCard" class="card"></div>
+    <button onclick="location.href='healthLog.html'" class="btn">← Back</button>
+</div>
+
+<script src="api.js"></script>
+<script>
+    const params = new URLSearchParams(window.location.search);
+    const projectCode = params.get("projectCode");
+
+    if (!projectCode) {
+        document.body.innerHTML = '<p style="color:red;">Missing projectCode in URL.</p>';
+    } else {
+        let projectData = null;
+
+        fetchData(`/v1/projects/status/${projectCode}`)
+            .then(log => {
+                projectData = log;
+
+                const card = document.getElementById('projectCard');
+                card.classList.add(log.status === 'UP' ? 'up' : 'down');
+
+                card.innerHTML = `
+          <h2>${log.project.name}</h2>
+          <p class="domain">${log.project.domainName}</p>
+          <p>Status: <span class="status ${log.status.toLowerCase()}">${log.status}</span></p>
+          <p>Response Time: ${log.responseTimeMs} ms</p>
+          <p>
+            Is Monitoring:
+            <select id="monitoringSelect">
+              <option value="true" ${log.project.isMonitoring ? 'selected' : ''}>Yes</option>
+              <option value="false" ${!log.project.isMonitoring ? 'selected' : ''}>No</option>
+            </select>
+          </p>
+          <p><small>Checked at: ${new Date(log.checkedAt).toLocaleString()}</small></p>
+        `;
+
+                const select = document.getElementById('monitoringSelect');
+                select.addEventListener('change', async () => {
+                    const selected = select.value === 'true';
+
+                    try {
+                        const res = await fetch(`/v1/projects/${projectCode}`, {
+                            method: 'PATCH',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({ isMonitoring: selected })
+                        });
+
+                        if (!res.ok) throw new Error('Update failed');
+                        alert('✅ Monitoring status updated.');
+                        projectData.project.isMonitoring = selected;
+                    } catch (err) {
+                        alert('⚠️ Failed to update monitoring status.');
+                        // Optionally revert UI
+                        select.value = projectData.project.isMonitoring ? 'true' : 'false';
+                    }
+                });
+            })
+            .catch(() => {
+                document.body.innerHTML = '<p style="color:red;">Failed to load project status.</p>';
+            });
+    }
+</script>
+</body>
+</html>

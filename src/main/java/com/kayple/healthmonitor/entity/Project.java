@@ -37,4 +37,8 @@ public class Project extends BaseEntity{
         this.isMonitoring = isMonitoring;
     }
 
+    public void updateIsMonitoring(Boolean isMonitoring) {
+        this.isMonitoring = isMonitoring;
+    }
+
 }

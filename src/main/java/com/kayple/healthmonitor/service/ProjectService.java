@@ -58,6 +58,14 @@ public class ProjectService {
         return projectRepository.findAllProjectIsMonitoringTrue();
     }
 
+    @Transactional
+    public Project updateMonitoring(String code, Boolean isMonitoring){
+        Project project = getByCode(code);
+        project.updateIsMonitoring(isMonitoring);
+        return projectRepository.save(project);
+
+    }
+
 
 
 
