@@ -14,6 +14,7 @@ public class ProjectHealthLogDto {
         public ProjectDto.Response project;
         private int responseTimeMs;
         public LocalDateTime createdAt;
+
     }
 
 }

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Projects</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <h1>📦 Add Project</h1>
+  <form id="projectForm">
+    <input type="text" id="projectName" placeholder="Project Name" required />
+    <input type="url" id="projectDomain" placeholder="Domain URL" required />
+    <select id="isMonitoring">
+      <option value="true">Monitoring: Yes</option>
+      <option value="false">Monitoring: No</option>
+    </select>
+    <button type="submit">Add Project</button>
+    <p id="successMsg" class="success" style="display:none;">Project added successfully!</p>
+  </form>
+  <table><thead><tr><th>Name</th><th>Domain</th><th>Monitoring</th><th>Created At</th></tr></thead><tbody id="projectList"></tbody></table>
+  <div class="back-button"><button onclick="location.href='healthLog.html'">← Back</button></div>
+  <script src="api.js"></script>
+  <script>
+    const list = document.getElementById('projectList');
+    const form = document.getElementById('projectForm');
+    const msg = document.getElementById('successMsg');
+
+    function loadProjects() {
+      fetchData('/v1/projects/search').then(data => {
+        list.innerHTML = '';
+        data.content.forEach(p => {
+          const row = document.createElement('tr');
+          row.innerHTML = `<td>${p.name}</td><td>${p.domainName}</td><td>${p.isMonitoring}</td><td>${p.createdAt}</td>`;
+          list.appendChild(row);
+        });
+      });
+    }
+
+    form.addEventListener('submit', function(e) {
+      e.preventDefault();
+      const name = document.getElementById('projectName').value;
+      const domainName = document.getElementById('projectDomain').value;
+      const isMonitoring = document.getElementById('isMonitoring').value === 'true';
+      fetchData('/v1/projects', 'POST', { name, domainName, isMonitoring }).then(() => {
+        msg.style.display = 'block';
+        form.reset();
+        loadProjects();
+        setTimeout(() => msg.style.display = 'none', 3000);
+      });
+    });
+
+    loadProjects();
+  </script>
+</body>
+</html>

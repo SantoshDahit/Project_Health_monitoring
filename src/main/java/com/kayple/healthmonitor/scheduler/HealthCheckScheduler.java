@@ -49,8 +49,8 @@ public class HealthCheckScheduler {
         }
     }
 
-    @Scheduled(cron = "0 0 3 * * *")
+    @Scheduled(cron = "0 0 10 * * *")
     public void deleteOldProjectHealthLogs() {
-        projectHealthLogService.deleteLogsOlderThanDays(5);
+        projectHealthLogService.deleteLogsOlderThanDays(1);
     }
 }
