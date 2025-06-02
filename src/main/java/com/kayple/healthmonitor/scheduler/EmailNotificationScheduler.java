@@ -28,7 +28,7 @@ public class EmailNotificationScheduler {
 
     @Scheduled(fixedRate = 180000)
     public void sendNotifications() {
-        List<Project> projects = projectService.getAllProjects();
+        List<Project> projects = projectService.getAllProjectsOnlyMonitoring();
 
         for (Project project : projects) {
             sendNotificationIfUnstable(project);
