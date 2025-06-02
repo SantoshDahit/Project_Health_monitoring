@@ -42,8 +42,4 @@ public class ProjectHealthLogRepositoryImpl implements ProjectHealthLogRepositor
         projectHealthLogJpaRepository.deleteAllByCreatedAtBefore(dateTime);
     }
 
-    @Override
-    public List<ProjectHealthLog> findLatestLogForEachProject() {
-        return projectHealthLogQueryRepository.findLatestLogForEachProject();
-    }
 }

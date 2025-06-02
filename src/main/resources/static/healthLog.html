@@ -15,18 +15,28 @@
   <div class="grid" id="projectGrid"></div>
   <script src="api.js"></script>
   <script>
-    fetchData('/v1/project-health-logs')
+    fetchData('/v1/projects/status')
       .then(data => {
         const grid = document.getElementById('projectGrid');
         data.forEach(log => {
           const card = document.createElement('div');
           card.className = 'card ' + (log.status === 'UP' ? 'up' : 'down');
+          card.style.cursor ='pointer';
+          card.onclick = () => {
+            window.location.href = '/projects.html'
+          };
+
+          const checkedAT = log.checkedAt
+                  ? new Date(log.checkedAt).toLocaleString()
+                  : 'N/A';
+
           card.innerHTML = `
             <h2>${log.project.name}</h2>
             <p class="domain">${log.project.domainName}</p>
             <p>Status: <span class="status ${log.status.toLowerCase()}">${log.status}</span></p>
             <p>Response Time: ${log.responseTimeMs} ms</p>
-            <p><small>Checked at: ${new Date(log.createdAt).toLocaleString()}</small></p>
+            <p>Is Monitoring: ${log.project.isMonitoring ? 'Yes' : 'No'}</p>
+            <p><small>Checked at: ${checkedAT}</small></p>
           `;
           grid.appendChild(card);
         });

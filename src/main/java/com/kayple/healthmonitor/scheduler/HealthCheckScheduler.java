@@ -20,13 +20,13 @@ public class HealthCheckScheduler {
     private final ProjectService projectService;
     private final ProjectHealthLogService projectHealthLogService;
 
-    @Scheduled(fixedRate = 20000)
+    @Scheduled( fixedRate = 60000)
     public void checkAllProjectsHealth() {
-        List<Project> projects = projectService.getAllProjects();
+        List<Project> projects = projectService.getAllProjectsOnlyMonitoring();
 
         for (Project project : projects) {
             String domainName = project.getDomainName();
-            String healthUrl = domainName + "/actuator/health";
+            String healthUrl = domainName + "/actuator/health/liveness";
             HealthStatus status;
             int responseTimeMs;
 

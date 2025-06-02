@@ -52,4 +52,14 @@ public class ProjectService {
     public List<Project> getAllProjects() {
         return projectRepository.findAll();
     }
+
+    @Transactional(readOnly = true)
+    public List<Project> getAllProjectsOnlyMonitoring() {
+        return projectRepository.findAllProjectIsMonitoringTrue();
+    }
+
+
+
+
+
 }

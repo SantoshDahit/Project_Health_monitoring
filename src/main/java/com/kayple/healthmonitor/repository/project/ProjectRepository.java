@@ -14,4 +14,5 @@ public interface ProjectRepository {
     Optional<Project> findByCode(String code);
     Optional<Project> findByDomainName(String domainName);
     List<Project> findAll();
+    List<Project> findAllProjectIsMonitoringTrue();
 }

@@ -14,6 +14,7 @@ import java.util.Optional;
 public class ProjectRepositoryImpl implements ProjectRepository{
 
     private final ProjectJpaRepository projectJpaRepository;
+    private final ProjectQueryRepository projectQueryRepository;
 
     @Override
     public Project save(Project project) {
@@ -36,8 +37,14 @@ public class ProjectRepositoryImpl implements ProjectRepository{
     }
 
     @Override
+    public List<Project> findAllProjectIsMonitoringTrue() {
+        return projectQueryRepository.findAllProjectIsMonitoringTrue();
+    }
+
+    @Override
     public Optional<Project> findByDomainName(String domainName) {
         return projectJpaRepository.findByDomainName(domainName);
     }
+
 
 }

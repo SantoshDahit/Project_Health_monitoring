@@ -1,6 +1,7 @@
 package com.kayple.healthmonitor.service;
 
 import com.kayple.healthmonitor.constant.HealthStatus;
+import com.kayple.healthmonitor.dto.ProjectHealthLogDto;
 import com.kayple.healthmonitor.entity.Project;
 import com.kayple.healthmonitor.entity.ProjectHealthLog;
 import com.kayple.healthmonitor.repository.projectHealthLog.ProjectHealthLogRepository;
@@ -42,10 +43,7 @@ public class ProjectHealthLogService {
         projectHealthLogRepository.deleteAllByCreatedAtBefore(cutOffDate);
     }
 
-    @Transactional(readOnly = true)
-    public List<ProjectHealthLog> getLatestProjectHealthLogs() {
-        return projectHealthLogRepository.findLatestLogForEachProject();
-    }
+
 
 
 }

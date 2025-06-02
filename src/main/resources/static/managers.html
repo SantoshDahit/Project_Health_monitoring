@@ -12,6 +12,7 @@
     <input type="email" id="managerEmail" placeholder="Manager Email" required />
     <button type="submit">Add Manager</button>
     <p id="successMsg" class="success" style="display:none;">Manager added successfully!</p>
+    <p id="errorMsg" class="error" style="display: none; color: red"> </p>
   </form>
   <table><thead><tr><th>Name</th><th>Email</th><th>Created At</th></tr></thead><tbody id="managerList"></tbody></table>
   <div class="back-button"><button onclick="location.href='healthLog.html'">← Back</button></div>
@@ -36,6 +37,10 @@
       e.preventDefault();
       const name = document.getElementById('managerName').value;
       const email = document.getElementById('managerEmail').value;
+
+      const successMsg = document.getElementById('successMsg');
+      const errorMsg = document.getElementById('errorMsg');
+
       fetchData('/v1/managers', 'POST', { name, email }).then(() => {
         msg.style.display = 'block';
         form.reset();
