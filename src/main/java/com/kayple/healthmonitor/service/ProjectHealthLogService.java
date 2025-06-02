@@ -39,7 +39,13 @@ public class ProjectHealthLogService {
     @Transactional
     public void deleteLogsOlderThanDays(int days) {
         LocalDateTime cutOffDate = LocalDateTime.now().minusDays(days);
-        projectHealthLogRepository.deleteByCreatedAtBefore(cutOffDate);
+        projectHealthLogRepository.deleteAllByCreatedAtBefore(cutOffDate);
     }
+
+    @Transactional(readOnly = true)
+    public List<ProjectHealthLog> getLatestProjectHealthLogs() {
+        return projectHealthLogRepository.findLatestLogForEachProject();
+    }
+
 
 }

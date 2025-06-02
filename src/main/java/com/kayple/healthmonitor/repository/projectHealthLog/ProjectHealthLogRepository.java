@@ -18,5 +18,7 @@ public interface ProjectHealthLogRepository {
 
     List<ProjectHealthLog> findTopNByProjectIdOrderByCreatedAtDesc(String projectCode, int n);
 
-    void deleteByCreatedAtBefore(LocalDateTime dateTime);
+    void deleteAllByCreatedAtBefore(LocalDateTime dateTime);
+
+    List<ProjectHealthLog> findLatestLogForEachProject();
 }
