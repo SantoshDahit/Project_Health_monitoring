@@ -1,5 +1,5 @@
 // const BASE_URL = "http://localhost:9090";
-const BASE_URL = "http://localhost:10010";
+const BASE_URL = "";
 async function fetchData(endpoint, method = 'GET', body = null) {
   const options = {
     method,
