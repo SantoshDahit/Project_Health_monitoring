@@ -10,8 +10,15 @@ import java.util.Optional;
 
 public interface ProjectManagerRepository {
 
-    ProjectManager save (ProjectManager projectManager);
+    ProjectManager save(ProjectManager projectManager);
+
     Page<ProjectManager> search(Pageable pageable);
+
     Optional<ProjectManager> findByManagerCodeAndProjectCode(String managerCode, String projectCode);
+
     List<Manager> findManagersByProjectCode(String projectCode);
+
+    Optional<ProjectManager> findByCode(String code);
+
+    void deleteByCode(String code);
 }

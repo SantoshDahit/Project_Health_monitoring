@@ -32,4 +32,9 @@ public class ManagerRepositoryImpl implements ManagerRepository {
     public Optional<Manager> findByEmail(String email) {
         return managerJpaRepository.findByEmail(email);
     }
+
+    @Override
+    public void deleteByCode(String code) {
+        managerJpaRepository.deleteByCode(code);
+    }
 }

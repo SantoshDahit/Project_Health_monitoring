@@ -1,13 +1,11 @@
 package com.kayple.healthmonitor.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -29,6 +27,11 @@ public class Project extends BaseEntity{
 
     @Column(name = "is_monitoring")
     private Boolean isMonitoring;
+
+    @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ProjectManager> projectManagers;
+    @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ProjectHealthLog> projectHealthLogs;
 
     public Project(String name, String domainName, Boolean isMonitoring) {
         this.code = UUID.randomUUID().toString();

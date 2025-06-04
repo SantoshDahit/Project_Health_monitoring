@@ -7,4 +7,8 @@ import java.util.Optional;
 
 public interface ProjectManagerJpaRepository extends JpaRepository<ProjectManager, String> {
     Optional<ProjectManager> findByManagerCodeAndProjectCode(String managerCode, String projectCode);
+
+    Optional<ProjectManager> findByCode(String code);
+
+    void deleteByCode(String code);
 }

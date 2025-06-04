@@ -9,10 +9,17 @@ import java.util.Optional;
 
 public interface ProjectRepository {
 
-    Project save (Project project);
+    Project save(Project project);
+
     Page<Project> search(Pageable pageable);
+
     Optional<Project> findByCode(String code);
+
     Optional<Project> findByDomainName(String domainName);
+
     List<Project> findAll();
+
     List<Project> findAllProjectIsMonitoringTrue();
+
+    void deleteByCode(String code);
 }

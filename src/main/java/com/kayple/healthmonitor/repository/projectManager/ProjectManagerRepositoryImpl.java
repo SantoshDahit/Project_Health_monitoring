@@ -12,7 +12,7 @@ import java.util.Optional;
 
 @Repository
 @RequiredArgsConstructor
-public class ProjectManagerRepositoryImpl implements ProjectManagerRepository{
+public class ProjectManagerRepositoryImpl implements ProjectManagerRepository {
 
     private final ProjectManagerJpaRepository projectManagerJpaRepository;
     private final ProjectManagerQueryRepository projectManagerQueryRepository;
@@ -35,5 +35,15 @@ public class ProjectManagerRepositoryImpl implements ProjectManagerRepository{
     @Override
     public List<Manager> findManagersByProjectCode(String projectCode) {
         return projectManagerQueryRepository.findManagersByProjectCode(projectCode);
+    }
+
+    @Override
+    public Optional<ProjectManager> findByCode(String code) {
+        return projectManagerJpaRepository.findByCode(code);
+    }
+
+    @Override
+    public void deleteByCode(String code) {
+        projectManagerJpaRepository.deleteByCode(code);
     }
 }

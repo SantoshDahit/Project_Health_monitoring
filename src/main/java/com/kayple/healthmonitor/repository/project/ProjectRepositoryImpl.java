@@ -11,7 +11,7 @@ import java.util.Optional;
 
 @Repository
 @RequiredArgsConstructor
-public class ProjectRepositoryImpl implements ProjectRepository{
+public class ProjectRepositoryImpl implements ProjectRepository {
 
     private final ProjectJpaRepository projectJpaRepository;
     private final ProjectQueryRepository projectQueryRepository;
@@ -46,5 +46,8 @@ public class ProjectRepositoryImpl implements ProjectRepository{
         return projectJpaRepository.findByDomainName(domainName);
     }
 
-
+    @Override
+    public void deleteByCode(String code) {
+        projectJpaRepository.deleteByCode(code);
+    }
 }

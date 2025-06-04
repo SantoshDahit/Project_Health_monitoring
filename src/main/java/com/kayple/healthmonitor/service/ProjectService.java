@@ -22,10 +22,10 @@ public class ProjectService {
     private final ProjectJpaRepository projectJpaRepository;
 
     @Transactional
-    public Project save (String name, String domainName, Boolean isMonitoring){
+    public Project save(String name, String domainName, Boolean isMonitoring) {
 
         Project project = getNullableProjectByDomainName(domainName);
-        if(!Objects.isNull(project)){
+        if (!Objects.isNull(project)) {
             throw new ApiException(ErrorCode.PROJECT_ALREADY_EXIST);
         }
 
@@ -34,12 +34,12 @@ public class ProjectService {
     }
 
     @Transactional(readOnly = true)
-    public Page<Project> search (Pageable pageable) {
+    public Page<Project> search(Pageable pageable) {
         return projectRepository.search(pageable);
     }
 
     @Transactional(readOnly = true)
-    public Project getByCode (String code) {
+    public Project getByCode(String code) {
         return projectJpaRepository.findByCode(code).orElseThrow(() -> new ApiException(ErrorCode.PROJECT_NOT_FOUND));
     }
 
@@ -59,7 +59,7 @@ public class ProjectService {
     }
 
     @Transactional
-    public Project updateMonitoring(String code, Boolean isMonitoring){
+    public Project updateMonitoring(String code, Boolean isMonitoring) {
         Project project = getByCode(code);
         project.updateIsMonitoring(isMonitoring);
         return projectRepository.save(project);
@@ -67,7 +67,11 @@ public class ProjectService {
     }
 
 
-
+    @Transactional
+    public void delete(String code) {
+        Project project = getByCode(code);
+        projectRepository.deleteByCode(project.getCode());
+    }
 
 
 }

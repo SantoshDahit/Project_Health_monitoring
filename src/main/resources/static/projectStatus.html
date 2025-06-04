@@ -1,16 +1,16 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
+    <meta charset="UTF-8"/>
     <title>Project Status</title>
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css"/>
 </head>
 
 <body>
 <h1>📊 Project Status</h1>
 <div class="center-container">
     <div id="projectCard" class="card"></div>
-    <button onclick="location.href='healthLog.html'" class="btn">← Back</button>
+    <button onclick="location.href='healthLog.html'" class="back-button">← Back</button>
 </div>
 
 <script src="api.js"></script>
@@ -55,7 +55,7 @@
                             headers: {
                                 'Content-Type': 'application/json'
                             },
-                            body: JSON.stringify({ isMonitoring: selected })
+                            body: JSON.stringify({isMonitoring: selected})
                         });
 
                         if (!res.ok) throw new Error('Update failed');

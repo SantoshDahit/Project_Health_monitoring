@@ -12,4 +12,6 @@ public interface ManagerRepository {
     Page<Manager> findAll(Pageable pageable);
 
     Optional<Manager> findByEmail(String email);
+
+    void deleteByCode(String code);
 }

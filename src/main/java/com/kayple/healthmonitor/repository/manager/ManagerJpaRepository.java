@@ -9,4 +9,6 @@ public interface ManagerJpaRepository extends JpaRepository<Manager, String> {
     Optional<Manager> findByCode(String code);
 
     Optional<Manager> findByEmail(String email);
+
+    void deleteByCode(String code);
 }

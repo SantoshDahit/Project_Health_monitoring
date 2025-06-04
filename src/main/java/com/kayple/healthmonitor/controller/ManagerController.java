@@ -2,6 +2,7 @@ package com.kayple.healthmonitor.controller;
 
 import com.kayple.healthmonitor.dto.ManagerDto;
 import com.kayple.healthmonitor.service.ManagerFacade;
+import com.kayple.healthmonitor.service.ManagerService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,6 +17,7 @@ public class ManagerController {
 
 
     private final ManagerFacade managerFacade;
+    private final ManagerService managerService;
 
     @PostMapping
     public ManagerDto.Response save (@Validated @RequestBody ManagerDto.PostRequest postRequest) {
@@ -31,5 +33,11 @@ public class ManagerController {
     public ManagerDto.Response getByCode(@PathVariable String managerCode){
         return managerFacade.getByCode(managerCode);
     }
+
+    @DeleteMapping("/{managerCode}")
+    public void delete (@PathVariable String managerCode){
+        managerService.deleteManager(managerCode);
+    }
+
 
 }

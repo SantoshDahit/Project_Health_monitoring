@@ -46,4 +46,9 @@ public class ManagerService {
         return managerRepository.findByEmail(code).orElse(null);
     }
 
+    @Transactional
+    public void deleteManager(String code) {
+        managerRepository.deleteByCode(code);
+    }
+
 }

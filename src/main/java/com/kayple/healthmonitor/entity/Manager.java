@@ -1,13 +1,12 @@
 package com.kayple.healthmonitor.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -27,6 +26,8 @@ public class Manager extends BaseEntity{
     @Column(name = "name")
     private String name;
 
+    @OneToMany(mappedBy = "manager", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ProjectManager> projectManagers = new ArrayList<>();
 
     public Manager(String email, String name){
         this.code = UUID.randomUUID().toString();

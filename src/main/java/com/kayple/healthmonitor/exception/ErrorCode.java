@@ -33,6 +33,9 @@ public enum ErrorCode {
     SAME_MANAGER_ALREADY_EXISTS_IN_SAME_PROJECT(HttpStatus.NOT_FOUND,
             "이 관리자는 이 프로젝트에 이미 존재합니다.",
             "This manager already exists in this project."),
+    PROJECT_MANAGEMENT_NOT_FOUND(HttpStatus.NOT_FOUND,
+            "프로젝트 괄리를 찾얼 수 없습니다.",
+            "Project management not found."),
     ;
 
 
