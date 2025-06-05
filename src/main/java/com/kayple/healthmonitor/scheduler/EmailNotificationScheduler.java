@@ -1,13 +1,13 @@
 package com.kayple.healthmonitor.scheduler;
 
 import com.kayple.healthmonitor.constant.HealthStatus;
+import com.kayple.healthmonitor.dto.ProjectHealthRedisLogDto;
 import com.kayple.healthmonitor.entity.Manager;
 import com.kayple.healthmonitor.entity.Project;
-import com.kayple.healthmonitor.entity.ProjectHealthLog;
 import com.kayple.healthmonitor.service.EmailNotificationService;
-import com.kayple.healthmonitor.service.ProjectHealthLogService;
 import com.kayple.healthmonitor.service.ProjectManagerService;
 import com.kayple.healthmonitor.service.ProjectService;
+import com.kayple.healthmonitor.service.RedisHealthCacheService;
 import com.kayple.healthmonitor.util.EmailUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,9 +21,9 @@ public class EmailNotificationScheduler {
 
     private final EmailNotificationService emailNotificationService;
     private final EmailUtil emailUtil;
-    private final ProjectHealthLogService projectHealthLogService;
     private final ProjectManagerService projectManagerService;
     private final ProjectService projectService;
+    private final RedisHealthCacheService redisHealthCacheService;
 
 
     @Scheduled(fixedRate = 180000)
@@ -37,7 +37,8 @@ public class EmailNotificationScheduler {
 
 
     public void sendNotificationIfUnstable(Project project) {
-        List<ProjectHealthLog> recentLogs = projectHealthLogService.getLastNLogs(project.getCode(), 10);
+//        List<ProjectHealthLog> recentLogs = projectHealthLogService.getLastNLogs(project.getCode(), 10);
+        List<ProjectHealthRedisLogDto> recentLogs = redisHealthCacheService.getHealthLogs(project.getCode());
 
         long downCount = recentLogs.stream()
                 .filter(log -> log.getStatus() == HealthStatus.DOWN)

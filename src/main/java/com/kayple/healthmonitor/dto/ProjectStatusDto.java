@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 
-@NoArgsConstructor
+
 @AllArgsConstructor
 @Getter
 public class ProjectStatusDto {
