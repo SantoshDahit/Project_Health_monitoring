@@ -65,9 +65,7 @@
 
   async function deleteManager(managerCode) {
     if (!confirm('Are you sure you want to delete this manager?')) return;
-
      await fetchData(`/v1/managers/${managerCode}`, 'DELETE');
-      alert('✅ Manager deleted successfully!');
       await loadManagers();
   }
 
