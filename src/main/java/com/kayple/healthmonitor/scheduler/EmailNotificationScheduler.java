@@ -49,11 +49,16 @@ public class EmailNotificationScheduler {
             for (Manager manager : managerList) {
                 String title = "⚠️ Health Alert: Project " + project.getName();
                 String subject = String.format(
-                        "Dear %s,\n\nProject [%s] has failed health checks %d times out of the last 10.\n" +
-                                "Please check the health endpoint at %s\n\nRegards,\nHealth Monitor System",
+                        """
+                                Dear %s,
+                                
+                                Project [%s] has failed health checks.
+                                Please check the health endpoint at %s
+                                
+                                Regards,
+                                Health Monitor System""",
                         manager.getName(),
                         project.getName(),
-                        downCount,
                         project.getDomainName()
                 );
 
