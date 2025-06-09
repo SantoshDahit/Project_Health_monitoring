@@ -205,16 +205,10 @@ jobs:
             echo "📊 Current Docker images:"
             docker images | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}"
             
-            echo "🔁 Replacing image reference in docker-compose.yml"
-            sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
-
-            echo "🛑 Stopping existing services"
-            docker compose down || true
-
-            echo "🚀 Starting new services"
-            docker compose -f docker-compose.yml up -d --remove-orphans
-            
-            echo "🚀 Starting new services"
+            echo "🔁 Updating docker-compose.yml image reference"
+            sed -i "s|image: .*|image: $IMAGE_TAG|g" docker-compose.yml
+            sed -i "s|container_name: .*|container_name: health-monitor-container|g" docker-compose.yml
+            docker compose -f docker-compose.yml down || true
             docker compose -f docker-compose.yml up -d --remove-orphans
 
 
