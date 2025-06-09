@@ -208,8 +208,8 @@ jobs:
             echo "🔁 Updating docker-compose.yml image reference"
             sed -i "s|image: .*|image: $IMAGE_TAG|g" docker-compose.yml
             sed -i "s|container_name: .*|container_name: health-monitor-container|g" docker-compose.yml
-            docker compose -f docker-compose.yml down || true
-            docker compose -f docker-compose.yml up -d --remove-orphans
+            docker compose -f docker-compose.yml -p health-monitor-container down || true
+            docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans
 
 
             echo "🎉 Deployment to 회사 개발 PC successful!"
