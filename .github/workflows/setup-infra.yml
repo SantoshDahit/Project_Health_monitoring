@@ -1,4 +1,3 @@
-# .github/workflows/setup-infra.yml (bootstraps redis + placeholder app)
 name: setup-infra
 
 on:
@@ -17,5 +16,5 @@ jobs:
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
             echo "📦 Bootstrapping docker-compose services..."
-            cd ~/apps/health-monitor-main  
+            cd ~/apps/health-monitor-main
             docker compose -f docker-compose.yml -p health-monitor-container up -d
