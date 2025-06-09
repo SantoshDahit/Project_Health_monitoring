@@ -59,21 +59,30 @@ jobs:
       - name: Push to Docker Hub
         run: docker push ${{ env.DATED_TAG }}
 
-  deploy:
+  upload-compose:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - name: Upload docker-compose.yml to remote server
+      - name: Checkout dev branch
+        uses: actions/checkout@v3
+        with:
+          ref: ${{ env.PROFILE }}
+
+      - name: Upload docker-compose.yml to server
         uses: appleboy/scp-action@master
         with:
           host: ${{ secrets.DEV_PC_HOST }}
           username: ${{ secrets.DEV_PC_USERNAME }}
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
-          source: docker-compose.yml
+          source: health-monitor-main/docker-compose.yml
           target: /home/kayple/health-monitor-main
 
-      - name: SSH and run deployment
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [build, upload-compose]
+    steps:
+      - name: SSH and deploy containers
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_PC_HOST }}
@@ -81,16 +90,16 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
-            echo "🔐 Logging into Docker Hub"
+            echo "🔐 Docker login"
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
 
-            echo "📁 Navigating to deployment directory"
+            echo "📁 Navigating to compose directory"
             cd /home/kayple/health-monitor-main
 
-            echo "📝 Updating image in docker-compose.yml"
+            echo "📝 Replacing image tag in docker-compose.yml"
             sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
 
-            echo "🚀 Launching containers"
+            echo "🚀 Starting containers with docker-compose"
             docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
 
-            echo "✅ Deployment complete"
+            echo "✅ Deployment successful"
