@@ -1,0 +1,35 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: health-monitor-app
+    ports:
+      - "10010:10010"
+    depends_on:
+      - redis
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:mysql://data.kayple.com:33060/health-monitor?characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: zpdlvmf12!
+      PORT: 10010
+      EMAIL_PASSWORD: ${EMAIL_PASSWORD}
+    networks:
+      - app-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: health-monitor-redis
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - app-network
+
+volumes:
+  redis_data:
+
+networks:
+  app-network:
