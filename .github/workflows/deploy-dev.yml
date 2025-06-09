@@ -40,26 +40,16 @@ jobs:
 
       - name: Set image tags
         run: |
-          # 현재 날짜로 태그 생성 (YYYY.MM.DD 형식)
           DATE_TAG=$(date +'%Y.%m.%d')
-
-          # 환경과 날짜를 조합한 태그 (dev.2025.03.11 형식)
           DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
-
           echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
           echo "DATE_TAG=$DATE_TAG" >> $GITHUB_ENV
-          
-          # only using DATE_TAG
-          echo "🔨 Building Docker image with tag: $DATED_TAG"
+          echo "🔨 Building Docker image: $DATED_TAG"
           docker build -t $DATED_TAG .
 
       - name: Set outputs for next job
         id: set_outputs
         run: echo "image_tag=${{ env.DATED_TAG }}" >> $GITHUB_OUTPUT
-
-      - name: Debug IMAGE_TAG
-        run: |
-          echo "DEBUG: IMAGE_TAG=${{ env.DATED_TAG }}"
 
       - name: Docker Hub Login
         uses: docker/login-action@v2
@@ -67,78 +57,15 @@ jobs:
           username: ${{ env.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
-      - name: Docker Hub Publish
+      - name: Push to Docker Hub
         run: |
-          echo "📤 Pushing Docker image with dated tag..."
           docker push ${{ env.DATED_TAG }}
-
-          # 이전 날짜의 이미지 삭제 (Docker Hub API 사용)
-          echo "🧹 Cleaning up old dated images..."
-          TOKEN=$(curl -s -H "Content-Type: application/json" -X POST \
-            -d "{\"username\": \"${{ env.DOCKER_HUB_USERNAME }}\", \"password\": \"${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}\"}" \
-            https://hub.docker.com/v2/users/login/ | jq -r .token)
-
-          if [ -z "$TOKEN" ]; then
-            echo "❌ Failed to get Docker Hub token"
-            exit 1
-          fi
-
-          echo "✅ Successfully authenticated with Docker Hub"
-
-          # 이미지 리스트 가져오기 (페이지네이션 처리 - 모든 태그 가져오기)
-          echo "📋 Fetching all image tags..."
-          PAGE=1
-          ALL_TAGS=""
-
-          while true; do
-            RESPONSE=$(curl -s -H "Authorization: JWT $TOKEN" \
-              "https://hub.docker.com/v2/repositories/${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}/tags/?page=$PAGE&page_size=100")
-
-            # 페이지에서 프로필 패턴과 일치하는 태그 추출
-            PAGE_TAGS=$(echo "$RESPONSE" | jq -r ".results[] | select(.name | startswith(\"${{ env.PROFILE }}.\")) | .name")
-
-            if [ -z "$PAGE_TAGS" ]; then
-              break
-            fi
-
-            ALL_TAGS="$ALL_TAGS $PAGE_TAGS"
-
-            # 다음 페이지가 없으면 종료
-            HAS_NEXT=$(echo "$RESPONSE" | jq -r '.next')
-            if [ "$HAS_NEXT" == "null" ]; then
-              break
-            fi
-
-            PAGE=$((PAGE+1))
-          done
-          
-          # Delete date tags in the same environment, excluding the current tag
-          CURRENT_DATE_TAG="${{ env.PROFILE }}.${{ env.DATE_TAG }}"
-          echo "🛡️ Protecting current tag: $CURRENT_DATE_TAG"
-
-          for TAG in $ALL_TAGS; do
-            if [ "$TAG" != "$CURRENT_DATE_TAG" ]; then
-              echo "🗑️ Removing old tag: $TAG"
-              DELETE_RESPONSE=$(curl -s -X DELETE -H "Authorization: JWT $TOKEN" \
-                "https://hub.docker.com/v2/repositories/${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}/tags/$TAG/")
-
-              # Check if deletion was successful
-              if [ -z "$DELETE_RESPOSNE" ]; then
-                echo "✅ Successfully removed tag: $TAG"
-              else
-                echo "⚠️ Response when deleting $TAG: $DELETE_RESPONSE"
-              fi
-          
-              #Temporary wait to prevent API rate limiting
-              sleep 1
-            fi
-          done
 
   deploy:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - name: SSH Remote Commands (remote dev server deploy)
+      - name: SSH into remote and deploy
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_PC_HOST }}
@@ -146,73 +73,19 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
-            echo "🚀 Deploying new container on remote dev server for ${{ env.PROFILE }}..."
-
-            # Docker Hub login
+            echo "🔐 Logging into Docker Hub"
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
-              
-            # checking Image Tag
-            IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
-            echo "DEBUG: IMAGE_TAG=$IMAGE_TAG"
-            
-            # Pull latest Docker image
-            if [[ -z "$IMAGE_TAG" ]]; then
-              echo "❌ ERROR: IMAGE_TAG is empty! Check build step."
-              exit 1
-            fi
-            
-            echo "🔄 Pulling Docker image: $IMAGE_TAG..."
-            if docker pull $IMAGE_TAG; then
-              echo "✅ Docker Pull Successful: $IMAGE_TAG"
-            else
-              echo "❌ Docker Pull Failed! Check if the image exists in Docker Hub."
-              exit 1
-            fi
-            
-            # Clean up old date images on the server before deployment (find images with current date format)
-            CURRENT_DATE=$(date +'%Y.%m.%d')
-            CURRENT_DATE_TAG_PATTERN="${{ env.PROFILE }}.$CURRENT_DATE"
-            echo "🧹 Current date tag pattern: $CURRENT_DATE_TAG_PATTERN"
-            
-            # Stop and remove existing container (각 환경별 컨테이너 유지)
-            echo "🛑 Stopping and removing existing container for ${{ env.PROFILE }}..."
-            docker stop ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} || true
-            docker rm ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} || true
 
-            # 이전 날짜 이미지 정리
-            echo "🗑️ Cleaning up old images..."
-            
-            # 1. Dangling 이미지 삭제
-            docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
-            
-            # 2. 이전 날짜의 이미지 삭제 (현재 날짜 태그만 유지)
-            docker images --format "{{.Repository}}:{{.Tag}}" | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}\." | grep -v "$CURRENT_DATE_TAG_PATTERN" | xargs -r docker rmi || true
+            echo "📁 Navigating to app directory"
+            cd /home/ubuntu/health-monitor-main  # 🔁 Adjust if needed
 
-            # Run new container
-            echo "🚀 Running new Docker container for ${{ env.PROFILE }}..."
-            if docker run -d --name ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} \
-              -p ${{ env.HOST_PORT }}:${{ env.CONTAINER_PORT }} \
-              -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
-              -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
-              --restart always \
-              $IMAGE_TAG; then
-              echo "✅ Container Started Successfully: $IMAGE_TAG"
-            else
-              echo "❌ Container Failed to Start!"
-              exit 1
-            fi
-            
-            echo "📊 Current Docker images:"
-            docker images | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}"
-            
-            echo "🔁 Updating docker-compose.yml image reference"
-            cd ~/apps/health-monitor-main
+            echo "📦 Pulling latest image"
+            docker pull ${{ needs.build.outputs.image_tag }}
 
-            # Replace the placeholder with actual built image tag
-            sed -i "s|image: kayplebdev/health-monitor-api:PLACEHOLDER|image: $IMAGE_TAG|g" docker-compose.yml
-            
-            # Restart container
-              docker compose -f docker-compose.yml -p health-monitor-container up -d --no-deps --build app
+            echo "📝 Replacing app image in docker-compose.yml"
+            sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
 
+            echo "🚀 Starting all containers in scoped project"
+            docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
 
-            echo "🎉 Deployment to 회사 개발 PC successful!"
+            echo "✅ Deployment successful"
