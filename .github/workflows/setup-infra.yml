@@ -7,14 +7,12 @@ jobs:
   setup:
     runs-on: ubuntu-latest
     steps:
-      - name: SSH and start infrastructure containers
-        uses: appleboy/ssh-action@master
+      - name: Ensure docker-compose.yml is on remote
+        uses: appleboy/scp-action@master
         with:
           host: ${{ secrets.DEV_PC_HOST }}
           username: ${{ secrets.DEV_PC_USERNAME }}
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
-          script: |
-            echo "📦 Bootstrapping docker-compose services..."
-            cd ~/apps/health-monitor-main
-            docker compose -f docker-compose.yml -p health-monitor-container up -d
+          source: ./docker-compose.yml
+          target: /home/${{ secrets.DEV_PC_USERNAME }}/apps/health-monitor-main/
