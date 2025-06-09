@@ -204,5 +204,9 @@ jobs:
             
             echo "📊 Current Docker images:"
             docker images | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}"
+            
+            echo "🚀 Starting new services"
+            docker compose -f docker-compose.yml up -d --remove-orphans
+
 
             echo "🎉 Deployment to 회사 개발 PC successful!"
