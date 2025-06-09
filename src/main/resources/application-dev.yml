@@ -23,6 +23,11 @@ spring:
         implicit-strategy: org.hibernate.boot.model.naming.ImplicitNamingStrategyLegacyHbmImpl
         physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
 
+  data:
+    redis:
+      host: redis
+      port: 6380
+
 logging:
   level:
     root: info
