@@ -6,7 +6,6 @@ on:
       - dev
   workflow_dispatch:
 
-
 env:
   PROFILE: dev
   PROJECT_NAME: health-monitor
@@ -39,17 +38,14 @@ jobs:
         run: ./gradlew clean build --build-cache --parallel -x test
 
       - name: Set image tags
+        id: set_outputs
         run: |
           DATE_TAG=$(date +'%Y.%m.%d')
-          DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
-          echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
-          echo "DATE_TAG=$DATE_TAG" >> $GITHUB_ENV
-          echo "🔨 Building Docker image: $DATED_TAG"
-          docker build -t $DATED_TAG .
-
-      - name: Set outputs for next job
-        id: set_outputs
-        run: echo "image_tag=${{ env.DATED_TAG }}" >> $GITHUB_OUTPUT
+          IMAGE_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
+          echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
+          echo "image_tag=$IMAGE_TAG" >> $GITHUB_OUTPUT
+          echo "🔨 Built image tag: $IMAGE_TAG"
+          docker build -t $IMAGE_TAG .
 
       - name: Docker Hub Login
         uses: docker/login-action@v2
@@ -59,7 +55,7 @@ jobs:
 
       - name: Push to Docker Hub
         run: |
-          docker push ${{ env.DATED_TAG }}
+          docker push ${{ env.IMAGE_TAG }}
 
   deploy:
     runs-on: ubuntu-latest
@@ -76,16 +72,13 @@ jobs:
             echo "🔐 Logging into Docker Hub"
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
 
-            echo "📁 Navigating to app directory"
-            cd /home/ubuntu/health-monitor-main  # 🔁 Adjust if needed
+            echo "📁 Navigating to docker-compose folder"
+            cd /home/kayple/health-monitor-main || exit 1
 
-            echo "📦 Pulling latest image"
-            docker pull ${{ needs.build.outputs.image_tag }}
-
-            echo "📝 Replacing app image in docker-compose.yml"
+            echo "📝 Updating image in docker-compose.yml"
             sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
 
-            echo "🚀 Starting all containers in scoped project"
+            echo "🚀 Restarting containers using docker-compose"
             docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
 
-            echo "✅ Deployment successful"
+            echo "✅ Deployment complete"
