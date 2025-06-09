@@ -38,13 +38,17 @@ jobs:
         run: ./gradlew clean build --build-cache --parallel -x test
 
       - name: Set image tags
-        id: set_outputs
         run: |
           DATE_TAG=$(date +'%Y.%m.%d')
-          IMAGE_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
-          echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
-          echo "image_tag=$IMAGE_TAG" >> $GITHUB_OUTPUT
-          docker build -t $IMAGE_TAG .
+          DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
+          echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
+          echo "DATE_TAG=$DATE_TAG" >> $GITHUB_ENV
+          echo "🔨 Building Docker image: $DATED_TAG"
+          docker build -t $DATED_TAG .
+
+      - name: Set outputs for next job
+        id: set_outputs
+        run: echo "image_tag=${{ env.DATED_TAG }}" >> $GITHUB_OUTPUT
 
       - name: Docker Hub Login
         uses: docker/login-action@v2
@@ -52,14 +56,24 @@ jobs:
           username: ${{ env.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
-      - name: Push Docker image
-        run: docker push ${{ env.IMAGE_TAG }}
+      - name: Push to Docker Hub
+        run: docker push ${{ env.DATED_TAG }}
 
   deploy:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - name: SSH into server and update containers via Compose
+      - name: Upload docker-compose.yml to remote server
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ secrets.DEV_PC_HOST }}
+          username: ${{ secrets.DEV_PC_USERNAME }}
+          password: ${{ secrets.DEV_PC_PASSWORD }}
+          port: ${{ secrets.DEV_PC_SSH_PORT }}
+          source: docker-compose.yml
+          target: /home/kayple/health-monitor-main
+
+      - name: SSH and run deployment
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_PC_HOST }}
@@ -67,47 +81,16 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
-            script: |
-              echo "🔐 Logging into Docker Hub"
-              echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
-            
-              echo "📁 Creating directory if it doesn't exist"
-              mkdir -p /home/kayple/health-monitor-main
-              cd /home/kayple/health-monitor-main
-            
-              echo "📝 Writing docker-compose.yml"
-              cat <<EOF > docker-compose.yml
-            version: "3.8"
-            services:
-              app:
-                image: ${{ needs.build.outputs.image_tag }}
-                container_name: health-monitor-app
-                ports:
-                  - "${{ env.HOST_PORT }}:${{ env.CONTAINER_PORT }}"
-                environment:
-                  SPRING_PROFILES_ACTIVE: ${{ env.PROFILE }}
-                  EMAIL_PASSWORD: \${EMAIL_PASSWORD}
-                networks:
-                  - app-network
-            
-              redis:
-                image: redis:7-alpine
-                container_name: health-monitor-redis
-                ports:
-                  - "6380:6379"
-                volumes:
-                  - redis_data:/data
-                networks:
-                  - app-network
-            
-            volumes:
-              redis_data:
-            
-            networks:
-              app-network:
-              EOF
-            
-              echo "🚀 Starting services via Docker Compose"
-              docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
-            
-              echo "✅ Deployment complete"
+            echo "🔐 Logging into Docker Hub"
+            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
+
+            echo "📁 Navigating to deployment directory"
+            cd /home/kayple/health-monitor-main
+
+            echo "📝 Updating image in docker-compose.yml"
+            sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
+
+            echo "🚀 Launching containers"
+            docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
+
+            echo "✅ Deployment complete"
