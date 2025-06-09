@@ -206,9 +206,11 @@ jobs:
             docker images | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}"
             
             echo "🔁 Updating docker-compose.yml image reference"
+            cd ~/apps/health-monitor-main
+            IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
+            echo "🔁 Updating docker-compose.yml image"
             sed -i "s|image: .*|image: $IMAGE_TAG|g" docker-compose.yml
-            sed -i "s|container_name: .*|container_name: health-monitor-container|g" docker-compose.yml
-            docker compose -f docker-compose.yml -p health-monitor-container down || true
+            echo "🔁 Restarting docker-compose"
             docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans
 
 
