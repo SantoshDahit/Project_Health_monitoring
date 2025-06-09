@@ -67,16 +67,47 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
-            echo "🔐 Logging into Docker Hub"
-            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
-
-            echo "📁 Navigating to deployment directory"
-            cd /home/kayple/health-monitor-main || exit 1
-
-            echo "📝 Updating image in docker-compose.yml"
-            sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
-
-            echo "🚀 Restarting services using Docker Compose"
-            docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
-
-            echo "✅ Compose deployment finished"
+            script: |
+              echo "🔐 Logging into Docker Hub"
+              echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
+            
+              echo "📁 Creating directory if it doesn't exist"
+              mkdir -p /home/kayple/health-monitor-main
+              cd /home/kayple/health-monitor-main
+            
+              echo "📝 Writing docker-compose.yml"
+              cat <<EOF > docker-compose.yml
+            version: "3.8"
+            services:
+              app:
+                image: ${{ needs.build.outputs.image_tag }}
+                container_name: health-monitor-app
+                ports:
+                  - "${{ env.HOST_PORT }}:${{ env.CONTAINER_PORT }}"
+                environment:
+                  SPRING_PROFILES_ACTIVE: ${{ env.PROFILE }}
+                  EMAIL_PASSWORD: \${EMAIL_PASSWORD}
+                networks:
+                  - app-network
+            
+              redis:
+                image: redis:7-alpine
+                container_name: health-monitor-redis
+                ports:
+                  - "6380:6379"
+                volumes:
+                  - redis_data:/data
+                networks:
+                  - app-network
+            
+            volumes:
+              redis_data:
+            
+            networks:
+              app-network:
+              EOF
+            
+              echo "🚀 Starting services via Docker Compose"
+              docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
+            
+              echo "✅ Deployment complete"
