@@ -59,29 +59,10 @@ jobs:
       - name: Push Docker image
         run: docker push ${{ env.DATED_TAG }}
 
-  upload-compose:
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Checkout dev branch
-        uses: actions/checkout@v3
-        with:
-          ref: ${{ env.PROFILE }}
 
-      - name: Upload docker-compose.yml to server
-        uses: appleboy/scp-action@master
-        with:
-          host: ${{ secrets.DEV_PC_HOST }}
-          username: ${{ secrets.DEV_PC_USERNAME }}
-          password: ${{ secrets.DEV_PC_PASSWORD }}
-          port: ${{ secrets.DEV_PC_SSH_PORT }}
-          source: docker-compose.yml
-          target: ${{ env.DEPLOY_PATH }}
 
   deploy:
     runs-on: ubuntu-latest
-    needs: [build, upload-compose]
-
     steps:
       - name: Deploy app using docker compose
         uses: appleboy/ssh-action@master
