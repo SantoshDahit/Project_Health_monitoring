@@ -6,16 +6,11 @@ services:
       - "10010:10010"
     environment:
       SPRING_PROFILES_ACTIVE: dev
-      EMAIL_PASSWORD: ${EMAIL_PASSWORD}
-      PORT: 10010
-      SPRING_DATASOURCE_URL: jdbc:mysql://data.kayple.com:33060/health-monitor?characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: zpdlvmf12!
     depends_on:
       - health-monitor-redis
     networks:
       - health-monitor-container-main
-## redis
+
   health-monitor-redis:
     image: redis:7-alpine
     container_name: health-monitor-redis

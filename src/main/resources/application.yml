@@ -3,7 +3,7 @@ spring:
     name: health-monitor
 
   profiles:
-    default: dev
+    default: local
     group:
       local: common,local
       dev: common,dev
