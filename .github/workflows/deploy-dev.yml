@@ -91,6 +91,7 @@ jobs:
           username: ${{ secrets.DEV_PC_USERNAME }}
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
+          command_timeout: 30m
           script: |
             echo "🔐 Logging into Docker Hub"
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
