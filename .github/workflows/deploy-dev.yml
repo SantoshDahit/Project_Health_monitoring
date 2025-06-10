@@ -93,17 +93,20 @@ jobs:
             echo "📁 Moving to deployment directory"
             cd ${{ env.DEPLOY_PATH }}
 
-            echo "📝 Replacing image tag in docker-compose.yml"
-            sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
+            echo "📝 Replacing ONLY the app image tag in docker-compose.yml"
+            sed -i "/health-monitor-app:/,/image:/s|image: .*|image: ${{ needs.build.outputs.image_tag }}|" docker-compose.yml
 
-            echo "🛑 Shutting down existing services"
+            echo "🛑 Stopping running containers"
             docker compose -p health-monitor-main -f docker-compose.yml down
+
+            echo "🧹 Cleaning up dangling images"
+            docker image prune -f
 
             echo "📦 Pulling latest image"
             docker compose -p health-monitor-main -f docker-compose.yml pull
 
-            echo "🚀 Starting containers"
+            echo "🚀 Starting services"
             docker compose -p health-monitor-main -f docker-compose.yml up -d --remove-orphans --build
 
-            echo "✅ Deployment finished"
+            echo "✅ Deployment complete"
             docker compose -p health-monitor-main ps
