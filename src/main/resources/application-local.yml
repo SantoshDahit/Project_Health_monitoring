@@ -24,4 +24,4 @@ logging:
 
 
 server:
-  port: ${PORT}
+  port: 9090

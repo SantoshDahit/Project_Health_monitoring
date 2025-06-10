@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   health-monitor-app:
     image: kayplebdev/health-monitor-api:dev.YYYY.mm.dd
