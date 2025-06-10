@@ -152,7 +152,8 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           source: docker-compose.yml
-          
+          target: /home/kayple/health-monitor-main
+
 
   deploy:
     runs-on: ubuntu-latest
