@@ -38,17 +38,14 @@ jobs:
       - name: Build application jar
         run: ./gradlew clean build --build-cache --parallel -x test
 
-      - name: Set image tags
+      - name: Set image tag and build Docker image
+        id: set_outputs
         run: |
           DATE_TAG=$(date +'%Y.%m.%d')
           IMAGE_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
-          echo "DATED_TAG=$IMAGE_TAG" >> $GITHUB_ENV
           echo "image_tag=$IMAGE_TAG" >> $GITHUB_OUTPUT
+          echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
           docker build -t $IMAGE_TAG .
-
-      - name: Set outputs
-        id: set_outputs
-        run: echo "image_tag=$DATED_TAG" >> $GITHUB_OUTPUT
 
       - name: Docker Hub Login
         uses: docker/login-action@v2
@@ -57,43 +54,56 @@ jobs:
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
       - name: Push Docker image
-        run: docker push ${{ env.DATED_TAG }}
+        run: docker push ${{ env.IMAGE_TAG }}
 
+  upload-compose:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout dev branch
+        uses: actions/checkout@v3
+        with:
+          ref: ${{ env.PROFILE }}
 
+      - name: Upload docker-compose.yml
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ secrets.DEV_PC_HOST }}
+          username: ${{ secrets.DEV_PC_USERNAME }}
+          password: ${{ secrets.DEV_PC_PASSWORD }}
+          port: ${{ secrets.DEV_PC_SSH_PORT }}
+          source: docker-compose.yml
+          target: ${{ env.DEPLOY_PATH }}
 
   deploy:
     runs-on: ubuntu-latest
+    needs: [build, upload-compose]
     steps:
-      - name: Deploy app using docker compose
+      - name: Deploy app via SSH
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_PC_HOST }}
           username: ${{ secrets.DEV_PC_USERNAME }}
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
-          command_timeout: 30m
           script: |
             echo "🔐 Logging into Docker Hub"
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
 
-            IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
-            echo "📝 Updating image tag in docker-compose.yml"
-            sed -i "s|image: .*|image: $IMAGE_TAG|g" ${{ env.DEPLOY_PATH }}/docker-compose.yml
-
-            echo "📁 Navigating to deployment directory"
+            echo "📁 Moving to deployment directory"
             cd ${{ env.DEPLOY_PATH }}
 
-            echo "🔍 Verifying docker-compose.yml"
-            head -n 20 docker-compose.yml
+            echo "📝 Replacing image tag in docker-compose.yml"
+            sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
 
-            echo "🛑 Stopping previous containers"
-            docker compose -f docker-compose.yml -p health-monitor-container down
+            echo "🛑 Shutting down existing services"
+            docker compose -p health-monitor-main -f docker-compose.yml down
 
-            echo "📦 Pulling image"
-            docker compose -f docker-compose.yml -p health-monitor-container pull
+            echo "📦 Pulling latest image"
+            docker compose -p health-monitor-main -f docker-compose.yml pull
 
-            echo "🚀 Starting services"
-            docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
+            echo "🚀 Starting containers"
+            docker compose -p health-monitor-main -f docker-compose.yml up -d --remove-orphans --build
 
-            echo "✅ Deployment complete"
-            docker compose -p health-monitor-container ps
+            echo "✅ Deployment finished"
+            docker compose -p health-monitor-main ps
