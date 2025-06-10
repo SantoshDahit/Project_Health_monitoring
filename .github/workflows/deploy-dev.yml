@@ -13,6 +13,7 @@ env:
   DOCKER_HUB_USERNAME: kayplebdev
   CONTAINER_PORT: 10010
   HOST_PORT: 10010
+  DEPLOY_PATH: /home/kayple/health-monitor-main
 
 jobs:
   build:
@@ -40,14 +41,14 @@ jobs:
       - name: Set image tags
         run: |
           DATE_TAG=$(date +'%Y.%m.%d')
-          DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
-          echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
-          echo "DATE_TAG=$DATE_TAG" >> $GITHUB_ENV
-          docker build -t $DATED_TAG .
+          IMAGE_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
+          echo "DATED_TAG=$IMAGE_TAG" >> $GITHUB_ENV
+          echo "image_tag=$IMAGE_TAG" >> $GITHUB_OUTPUT
+          docker build -t $IMAGE_TAG .
 
-      - name: Set outputs for deploy
+      - name: Set outputs
         id: set_outputs
-        run: echo "image_tag=${{ env.DATED_TAG }}" >> $GITHUB_OUTPUT
+        run: echo "image_tag=$DATED_TAG" >> $GITHUB_OUTPUT
 
       - name: Docker Hub Login
         uses: docker/login-action@v2
@@ -67,9 +68,6 @@ jobs:
         with:
           ref: ${{ env.PROFILE }}
 
-      - name: List files to debug
-        run: ls -al
-
       - name: Upload docker-compose.yml to server
         uses: appleboy/scp-action@master
         with:
@@ -78,13 +76,14 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           source: docker-compose.yml
-          target: /home/kayple/health-monitor-main
+          target: ${{ env.DEPLOY_PATH }}
 
   deploy:
     runs-on: ubuntu-latest
     needs: [build, upload-compose]
+
     steps:
-      - name: Deploy app using docker-compose
+      - name: Deploy app using docker compose
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_PC_HOST }}
@@ -97,20 +96,23 @@ jobs:
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
 
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
-            echo "📦 Pulling image: $IMAGE_TAG"
-            docker pull $IMAGE_TAG
-          
-            
-            echo "📁 Navigating to deployment directory"
-            cd /home/kayple/health-monitor-main
-            docker-compose pull
-            docker-compose down
-            docker-compose up -d
-            
             echo "📝 Updating image tag in docker-compose.yml"
-            sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
-            
-            echo "🚀 Launching full compose stack"
+            sed -i "s|image: .*|image: $IMAGE_TAG|g" ${{ env.DEPLOY_PATH }}/docker-compose.yml
+
+            echo "📁 Navigating to deployment directory"
+            cd ${{ env.DEPLOY_PATH }}
+
+            echo "🔍 Verifying docker-compose.yml"
+            head -n 20 docker-compose.yml
+
+            echo "🛑 Stopping previous containers"
+            docker compose -f docker-compose.yml -p health-monitor-container down
+
+            echo "📦 Pulling image"
+            docker compose -f docker-compose.yml -p health-monitor-container pull
+
+            echo "🚀 Starting services"
             docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
 
             echo "✅ Deployment complete"
+            docker compose -p health-monitor-container ps
