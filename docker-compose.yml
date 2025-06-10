@@ -17,7 +17,7 @@ services:
       - health-monitor-redis
     networks:
       - health-monitor-container-main
-
+## redis
   health-monitor-redis:
     image: redis:7-alpine
     container_name: health-monitor-redis
