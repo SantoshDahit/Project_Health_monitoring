@@ -98,14 +98,14 @@ jobs:
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
             echo "📦 Pulling image: $IMAGE_TAG"
             docker pull $IMAGE_TAG
-
-            echo "📁 Navigating to compose directory"
+            
+            echo "📁 Navigating to deployment directory"
             cd /home/kayple/health-monitor-main
-
-            echo "📝 Updating image in docker-compose.yml"
-            sed -i "s|image: .*|image: $IMAGE_TAG|g" docker-compose.yml
-
-            echo "🚀 Deploying containers with docker-compose"
+            
+            echo "📝 Updating image tag in docker-compose.yml"
+            sed -i "s|image: .*|image: ${{ needs.build.outputs.image_tag }}|g" docker-compose.yml
+            
+            echo "🚀 Launching full compose stack"
             docker compose -f docker-compose.yml -p health-monitor-container up -d --remove-orphans --build
 
             echo "✅ Deployment complete"
