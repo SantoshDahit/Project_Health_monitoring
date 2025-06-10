@@ -9,6 +9,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: dev
       EMAIL_PASSWORD: ${EMAIL_PASSWORD}
+      PORT: 10010
     depends_on:
       - health-monitor-redis
     networks:
