@@ -34,4 +34,3 @@ volumes:
 networks:
   health-monitor-container-main:
     name: health-monitor-container-main
-    external: true
