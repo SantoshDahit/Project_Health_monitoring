@@ -13,6 +13,8 @@ env:
   DOCKER_HUB_USERNAME: kayplebdev
   CONTAINER_PORT: 10010
   HOST_PORT: 10010
+  DEPLOY_PATH: /home/kayple/health-monitor-main
+
 
 jobs:
   build:
