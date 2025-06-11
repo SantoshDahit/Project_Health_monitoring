@@ -6,7 +6,7 @@ services:
       - "10010:10010"
     environment:
       SPRING_PROFILES_ACTIVE: dev
-      EMAIL_PASSWORD: ${EMAIL_PASSWORD}
+      EMAIL_PASSWORD: oclg cbba cczk wcdc
     depends_on:
       - health-monitor-redis
     networks:
