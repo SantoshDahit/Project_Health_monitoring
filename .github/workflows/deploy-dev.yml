@@ -40,7 +40,7 @@ jobs:
       - name: Set image tags
         run: |
           # creating tag by current date (YYYY.mm.dd)
-          DATE_TAG=$(date +'%Y.%m.%d)
+          DATE_TAG=$(date +'%Y.%m.%d')
           
           # Tag combining environment and date (in the format dev.2025.03.11)
           DATED_TAG="${{env.DOCKER_HUB_USERNAME}}/${{env.PROJECT_NAME}}-${{env.APPLICATION_NAME}}:${{env.PROFILE}}.$DATE_TAG"
