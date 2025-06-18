@@ -12,7 +12,7 @@ env:
   APPLICATION_NAME: api
   DOCKER_HUB_USERNAME: kayplebdev
   CONTAINER_PORT: 10010
-  HOST_PORT: 8080
+  HOST_PORT: 10010
 
 jobs:
   build:
