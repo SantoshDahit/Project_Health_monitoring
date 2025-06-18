@@ -1,18 +1,15 @@
 package com.kayple.healthmonitor.scheduler;
 
 import com.kayple.healthmonitor.constant.HealthStatus;
-import com.kayple.healthmonitor.dto.ProjectHealthRedisLogDto;
 import com.kayple.healthmonitor.entity.Project;
 import com.kayple.healthmonitor.service.ProjectHealthLogService;
 import com.kayple.healthmonitor.service.ProjectService;
-import com.kayple.healthmonitor.service.RedisHealthCacheService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 
@@ -22,7 +19,7 @@ public class HealthCheckScheduler {
 
     private final ProjectService projectService;
     private final ProjectHealthLogService projectHealthLogService;
-    private final RedisHealthCacheService redisHealthCacheService;
+
 
     @Scheduled(fixedRate = 60000)
     public void checkAllProjectsHealth() {
@@ -48,14 +45,14 @@ public class HealthCheckScheduler {
                 status = HealthStatus.DOWN;
                 responseTimeMs = -1;
             }
-//            projectHealthLogService.save(project, status, responseTimeMs);
+            projectHealthLogService.save(project, status, responseTimeMs);
 
-            redisHealthCacheService.saveLatestStatus(project.getCode(), new ProjectHealthRedisLogDto(
-                    project.getCode(),
-                    status,
-                    responseTimeMs,
-                    LocalDateTime.now()
-            ));
+//            redisHealthCacheService.saveLatestStatus(project.getCode(), new ProjectHealthRedisLogDto(
+//                    project.getCode(),
+//                    status,
+//                    responseTimeMs,
+//                    LocalDateTime.now()
+//            ));
 
         }
     }

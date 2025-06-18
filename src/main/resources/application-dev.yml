@@ -23,10 +23,10 @@ spring:
         implicit-strategy: org.hibernate.boot.model.naming.ImplicitNamingStrategyLegacyHbmImpl
         physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
 
-  data:
-    redis:
-      host: health-monitor-redis
-      port: 6379
+#  data:
+#    redis:
+#      host: health-monitor-redis
+#      port: 6379
 
 logging:
   level:

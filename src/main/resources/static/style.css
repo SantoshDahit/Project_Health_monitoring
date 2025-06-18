@@ -87,6 +87,11 @@ button:hover {
 .domain {
     font-size: 0.9em;
     color: #666;
+    word-break: break-word;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-wrap: break-word;
+
 }
 
 .center-buttons {
