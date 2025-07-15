@@ -27,7 +27,7 @@ public class EmailNotification extends BaseEntity {
     @Column(name = "title")
     private String title;
 
-    @Column(name = "subject")
+    @Column(name = "subject", columnDefinition = "TEXT")
     private String subject;
 
     public EmailNotification(String email, String title, String subject) {

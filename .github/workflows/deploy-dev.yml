@@ -193,6 +193,7 @@ jobs:
               -p ${{ env.HOST_PORT }}:${{ env.CONTAINER_PORT }} \
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
+              -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }} \
               --restart always \
               $IMAGE_TAG; then
               echo "✅ Container Started Successfully: $IMAGE_TAG"

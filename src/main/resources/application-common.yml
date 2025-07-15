@@ -38,15 +38,26 @@ spring:
           starttls:
             enable: true
 
+
+slack:
+  webhook:
+    url: ${SLACK_WEBHOOK_URL}
+
+
 --- #actuator
 management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health, prometheus
 
   endpoint:
     health:
       group:
         liveness:
           include: ping
+
+  prometheus:
+    metrics:
+      export:
+        enabled: true

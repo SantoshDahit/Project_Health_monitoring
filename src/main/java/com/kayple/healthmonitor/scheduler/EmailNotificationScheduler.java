@@ -9,10 +9,13 @@ import com.kayple.healthmonitor.service.ProjectHealthLogService;
 import com.kayple.healthmonitor.service.ProjectManagerService;
 import com.kayple.healthmonitor.service.ProjectService;
 import com.kayple.healthmonitor.util.EmailUtil;
+import com.kayple.healthmonitor.util.SlackNotificationUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Component
@@ -24,6 +27,7 @@ public class EmailNotificationScheduler {
     private final ProjectManagerService projectManagerService;
     private final ProjectService projectService;
     private final ProjectHealthLogService projectHealthLogService;
+    private final SlackNotificationUtil slackNotificationUtil;
 
 
     @Scheduled(fixedRate = 180000)
@@ -38,8 +42,8 @@ public class EmailNotificationScheduler {
 
     public void sendNotificationIfUnstable(Project project) {
         List<ProjectHealthLog> recentLogs = projectHealthLogService.getLastNLogs(project.getCode(), 10);
-//        List<ProjectHealthRedisLogDto> recentLogs = redisHealthCacheService.getHealthLogs(project.getCode());
 
+        LocalDateTime now = LocalDateTime.now();
         long downCount = recentLogs.stream()
                 .filter(log -> log.getStatus() == HealthStatus.DOWN)
                 .count();
@@ -48,25 +52,32 @@ public class EmailNotificationScheduler {
             List<Manager> managerList = projectManagerService.getManagerListByProjectCode(project.getCode());
             for (Manager manager : managerList) {
                 String title = "⚠️ Health Alert: Project " + project.getName();
+
                 String subject = String.format(
                         """
                                 Dear %s,
                                 
-                                Project [%s] has failed health checks.
-                                Please check the health endpoint at %s
+                                Project *%s* has failed health checks %d times out of the last 10.
+                                Checked at: %s
+                                
+                                Please check the health endpoint at: %s/actuator/health
                                 
                                 Regards,
-                                Health Monitor System""",
+                                Health Monitor System
+                                _____________________
+                                """,
                         manager.getName(),
                         project.getName(),
+                        downCount,
+                        now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")),
                         project.getDomainName()
                 );
 
                 emailNotificationService.sendNotification(manager.getEmail(), title, subject);
                 emailUtil.sendEmail(manager.getEmail(), title, subject);
+                slackNotificationUtil.sendNotification(subject);
             }
         }
-
 
     }
 }
