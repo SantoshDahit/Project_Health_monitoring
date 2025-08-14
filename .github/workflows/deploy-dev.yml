@@ -13,6 +13,7 @@ env:
   DOCKER_HUB_USERNAME: kayplebdev
   CONTAINER_PORT: 10010
   HOST_PORT: 10010
+  TEMP_PORT: 10011
 
 jobs:
   build:
@@ -145,69 +146,66 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
-            echo "🚀 Deploying new container on reomte dev server for ${{ env.PROFILE }}..."
+            echo "🚀 Deploying new container on remote dev server for ${{ env.PROFILE }}..."
             
-            # Docker Hub login
+            IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
+            CONTAINER_NAME="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}"
+            TEMP_CONTAINER_NAME="${CONTAINER_NAME}-temp"
+            
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
             
-            # checking Image Tag
-            IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
-            echo "DEBUG: IMAGE_TAG=$IMAGE_TAG"
-            
-            # Pull latest Docker image
-            if [[ -z "$IMAGE_TAG" ]]; then
-              echo "❌ ERROR: IMAGE_TAG is empty! Check build step."
-              exit 1
-            fi
-            
             echo "🔄 Pulling Docker image: $IMAGE_TAG..."
-            if docker pull $IMAGE_TAG; then
-              echo "✅ Docker Pull Successful: $IMAGE_TAG"
-            else
-              echo "❌ Docker Pull Failed! Check if the image exists in Docker Hub."
-              exit 1
-            fi
+            docker pull $IMAGE_TAG
             
-            # Clean up old date images on the server before deployment (find images with current date format)
-            CURRENT_DATE=$(date +'%Y.%m.%d')
-            CURRENT_DATE_TAG_PATTERN="${{ env.PROFILE }}.$CURRENT_DATE"
-            echo "🧹 Current date tag pattern: $CURRENT_DATE_TAG_PATTERN"
-            
-            # Stop and remove existing container (각 환경별 컨테이너 유지)
-            echo "🛑 Stopping and removing existing container for ${{ env.PROFILE }}..."
-            docker stop ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} || true
-            docker rm ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} || true
-
-            # 이전 날짜 이미지 정리
-            echo "🗑️ Cleaning up old images..."
-            
-            # 1. Dangling 이미지 삭제
-            docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
-            
-            # 2. 이전 날짜의 이미지 삭제 (현재 날짜 태그만 유지)
-            docker images --format "{{.Repository}}:{{.Tag}}" | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}\." | grep -v "$CURRENT_DATE_TAG_PATTERN" | xargs -r docker rmi || true
-
-            # Run new container
-            echo "🚀 Running new Docker container for ${{ env.PROFILE }}..."
-            if docker run -d --name ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} \
-              -p ${{ env.HOST_PORT }}:${{ env.CONTAINER_PORT }} \
+            echo "▶️ Running new container on temporary port ${{ env.TEMP_PORT }}"
+            docker run -d --name $TEMP_CONTAINER_NAME \
+              -p ${{ env.TEMP_PORT }}:${{ env.CONTAINER_PORT }} \
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
               -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
               -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
-              $IMAGE_TAG; then
-              echo "✅ Container Started Successfully: $IMAGE_TAG"
-            else
-              echo "❌ Container Failed to Start!"
+              $IMAGE_TAG
+            
+            echo "🩺 Waiting for new container to become healthy..."
+            for i in {1..12}; do
+              STATUS=$(curl -s http://localhost:${{ env.TEMP_PORT }}/actuator/health | grep '"status":"UP"')
+              if [ ! -z "$STATUS" ]; then
+                echo "✅ New container is healthy!"
+                break
+              fi
+              echo "⏳ Waiting for health... ($i/12)"
+              sleep 5
+            done
+            
+            if [ -z "$STATUS" ]; then
+              echo "❌ New container failed health check. Aborting deployment."
+              docker rm -f $TEMP_CONTAINER_NAME
               exit 1
             fi
             
+            echo "🛑 Stopping and removing old container: $CONTAINER_NAME"
+            docker stop $CONTAINER_NAME || true
+            docker rm $CONTAINER_NAME || true
+            
+            echo "🔁 Renaming temp container to: $CONTAINER_NAME"
+            docker rename $TEMP_CONTAINER_NAME $CONTAINER_NAME
+            
+            echo "📦 Updating container port to: ${{ env.HOST_PORT }}"
+            docker container update --publish-rm ${{ env.TEMP_PORT }} --publish-add ${{ env.HOST_PORT }} $CONTAINER_NAME
+            
+            echo "🧹 Cleaning up old images..."
+            CURRENT_DATE=$(date +'%Y.%m.%d')
+            CURRENT_DATE_TAG_PATTERN="${{ env.PROFILE }}.$CURRENT_DATE"
+            
+            docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
+            docker images --format "{{.Repository}}:{{.Tag}}" | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}\." | grep -v "$CURRENT_DATE_TAG_PATTERN" | xargs -r docker rmi || true
+            
             echo "📊 Current Docker images:"
             docker images | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}"
-
-            echo "🎉 Deployment to 회사 개발 PC successful!"
-
+            
+            echo "🎉 Zero-downtime deployment complete on port ${{ env.HOST_PORT }}!"
+            
 
 #name: deploy-dev
 #
