@@ -178,6 +178,7 @@ jobs:
               sleep 5
             done
 
+            # Aborting the temp container if the new temp container health is down
             if [ -z "$STATUS" ]; then
               echo "❌ New container failed health check. Aborting deployment."
               docker rm -f $TEMP_CONTAINER_NAME
@@ -198,8 +199,8 @@ jobs:
               --restart always \
               $IMAGE_TAG
 
-            echo "🧹 Removing temporary container..."
-            docker rm -f $TEMP_CONTAINER_NAME || true
+#            echo "🧹 Removing temporary container..."
+#            docker rm -f $TEMP_CONTAINER_NAME || true
 
             echo "🧹 Cleaning up old images..."
             CURRENT_DATE=$(date +'%Y.%m.%d')
