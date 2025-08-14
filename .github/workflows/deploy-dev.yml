@@ -169,7 +169,7 @@ jobs:
             
             echo "🩺 Waiting for new container to become healthy..."
             for i in {1..12}; do
-              STATUS=$(docker exec $TEMP_CONTAINER_NAME curl -s http://localhost:10010/actuator/health | grep '"status":"UP"')
+              STATUS=$(docker exec $TEMP_CONTAINER_NAME curl -s http://localhost:10010/actuator/health/liveness | grep '"status":"UP"')
               if [ ! -z "$STATUS" ]; then
                 echo "✅ New container is healthy!"
                 break
