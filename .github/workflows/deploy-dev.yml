@@ -191,8 +191,15 @@ jobs:
             echo "🔁 Renaming temp container to: $CONTAINER_NAME"
             docker rename $TEMP_CONTAINER_NAME $CONTAINER_NAME
             
-            echo "📦 Updating container port to: ${{ env.HOST_PORT }}"
-            docker container update --publish-rm ${{ env.TEMP_PORT }} --publish-add ${{ env.HOST_PORT }} $CONTAINER_NAME
+            echo "▶️ Running healthy container on original port ${{ env.HOST_PORT }}"
+            docker run -d --name $CONTAINER_NAME \
+              -p ${{ env.HOST_PORT }}:${{ env.CONTAINER_PORT }} \
+              -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
+              -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
+              -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
+              -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
+              --restart always \
+              $IMAGE_TAG
             
             echo "🧹 Cleaning up old images..."
             CURRENT_DATE=$(date +'%Y.%m.%d')
