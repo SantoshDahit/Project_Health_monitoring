@@ -157,6 +157,9 @@ jobs:
 
             echo "📥 Pulling new image: $IMAGE_TAG"
             docker pull $IMAGE_TAG
+            
+            echo "🧹 Removing existing temp container (if any)..."
+            docker rm -f $TEMP_CONTAINER_NAME || true
 
             echo "▶️ Starting temp container for health check"
             docker run -d --name $TEMP_CONTAINER_NAME \
