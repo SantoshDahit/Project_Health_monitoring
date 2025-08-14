@@ -147,16 +147,16 @@ jobs:
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
             echo "🚀 Deploying new container on remote dev server for ${{ env.PROFILE }}..."
-            
+
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
             CONTAINER_NAME="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}"
             TEMP_CONTAINER_NAME="${CONTAINER_NAME}-temp"
-            
+
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
-            
+
             echo "🔄 Pulling Docker image: $IMAGE_TAG..."
             docker pull $IMAGE_TAG
-            
+
             echo "▶️ Running new container on temporary port ${{ env.TEMP_PORT }}"
             docker run -d --name $TEMP_CONTAINER_NAME \
               -p ${{ env.TEMP_PORT }}:${{ env.CONTAINER_PORT }} \
@@ -166,10 +166,10 @@ jobs:
               -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
               $IMAGE_TAG
-            
+
             echo "🩺 Waiting for new container to become healthy..."
             for i in {1..12}; do
-              STATUS=$(docker exec $TEMP_CONTAINER_NAME curl -s http://localhost:10010/actuator/health/liveness | grep '"status":"UP"')
+              STATUS=$(docker exec $TEMP_CONTAINER_NAME curl -s http://localhost:${{ env.CONTAINER_PORT }}/actuator/health/liveness | grep '"status":"UP"')
               if [ ! -z "$STATUS" ]; then
                 echo "✅ New container is healthy!"
                 break
@@ -177,21 +177,18 @@ jobs:
               echo "⏳ Waiting for health... ($i/12)"
               sleep 5
             done
-            
+
             if [ -z "$STATUS" ]; then
               echo "❌ New container failed health check. Aborting deployment."
               docker rm -f $TEMP_CONTAINER_NAME
               exit 1
             fi
-            
+
             echo "🛑 Stopping and removing old container: $CONTAINER_NAME"
             docker stop $CONTAINER_NAME || true
             docker rm $CONTAINER_NAME || true
-            
-            echo "🔁 Renaming temp container to: $CONTAINER_NAME"
-            docker rename $TEMP_CONTAINER_NAME $CONTAINER_NAME
-            
-            echo "▶️ Running healthy container on original port ${{ env.HOST_PORT }}"
+
+            echo "📦 Starting healthy new container on original port ${{ env.HOST_PORT }}"
             docker run -d --name $CONTAINER_NAME \
               -p ${{ env.HOST_PORT }}:${{ env.CONTAINER_PORT }} \
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
@@ -200,17 +197,20 @@ jobs:
               -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
               $IMAGE_TAG
-            
+
+            echo "🧹 Removing temporary container..."
+            docker rm -f $TEMP_CONTAINER_NAME || true
+
             echo "🧹 Cleaning up old images..."
             CURRENT_DATE=$(date +'%Y.%m.%d')
             CURRENT_DATE_TAG_PATTERN="${{ env.PROFILE }}.$CURRENT_DATE"
-            
+
             docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
             docker images --format "{{.Repository}}:{{.Tag}}" | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}\." | grep -v "$CURRENT_DATE_TAG_PATTERN" | xargs -r docker rmi || true
-            
+
             echo "📊 Current Docker images:"
             docker images | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}"
-            
+
             echo "🎉 Zero-downtime deployment complete on port ${{ env.HOST_PORT }}!"
             
 
