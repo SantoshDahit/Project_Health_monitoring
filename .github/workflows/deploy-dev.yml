@@ -13,7 +13,7 @@ env:
   DOCKER_HUB_USERNAME: kayplebdev
   CONTAINER_PORT: 10010
   HOST_PORT: 10010
-  TEMP_PORT: 10011
+  TEMP_PORT: 10015
 
 jobs:
   build:
