@@ -199,8 +199,8 @@ jobs:
               --restart always \
               $IMAGE_TAG
 
-#            echo "🧹 Removing temporary container..."
-#            docker rm -f $TEMP_CONTAINER_NAME || true
+            echo "🧹 Removing temporary container..."
+            docker rm -f $TEMP_CONTAINER_NAME || true
 
             echo "🧹 Cleaning up old images..."
             CURRENT_DATE=$(date +'%Y.%m.%d')
