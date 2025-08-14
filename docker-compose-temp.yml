@@ -1,0 +1,30 @@
+#services:
+#  health-monitor-app:
+#    image: kayplebdev/health-monitor-api:dev.YYYY.mm.dd
+#    container_name: health-monitor-app
+#    ports:
+#      - "10010:10010"
+#    environment:
+#      SPRING_PROFILES_ACTIVE: dev
+#      EMAIL_PASSWORD: oclg cbba cczk wcdc
+#    depends_on:
+#      - health-monitor-redis
+#    networks:
+#      - health-monitor-container-main
+#
+#  health-monitor-redis:
+#    image: redis:7-alpine
+#    container_name: health-monitor-redis
+#    ports:
+#      - "6380:6379"
+#    volumes:
+#      - redis_data:/data
+#    networks:
+#      - health-monitor-container-main
+#
+#volumes:
+#  redis_data:
+#
+#networks:
+#  health-monitor-container-main:
+#    name: health-monitor-container-main

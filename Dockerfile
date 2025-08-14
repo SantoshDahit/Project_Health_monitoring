@@ -1,11 +1,12 @@
 # 1단계: Gradle 빌드
-FROM gradle:7.6-jdk17-alpine AS builder
+FROM gradle:7.6.0-jdk17 AS builder
 
 WORKDIR /app
 COPY . .
 
 # jar 생성 (test 제외)
-RUN gradle build -x test
+RUN chmod +x ./gradlew
+RUN ./gradlew build -x test
 
 # 2단계: 실행 전용
 FROM eclipse-temurin:17-jdk AS runtime
