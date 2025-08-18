@@ -145,13 +145,21 @@ jobs:
           username: ${{ secrets.DEV_SANTOSH_PC_USERNAME }}
           key: ${{ secrets.DEV_SANTOSH_PC_SSH_KEY }}
           port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
-          script: | 
+          script: |
+            echo "🔐 SSH authentication successful!"
+            echo "✅ You are now connected to: $(hostname)"
+            echo "📍 Current user: $(whoami)"
+            echo "📂 Home directory: $HOME"
+            echo "🕒 Current time: $(date)"
+            echo "key ::::: $(key)
             echo "🚀 Starting deployment with zero downtime strategy..."
 
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
             CONTAINER_NAME="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}"
             TEMP_CONTAINER_NAME="${CONTAINER_NAME}-temp"
             TEMP_IMAGE_TAG="${IMAGE_TAG}-temp"
+            
+            
 
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
 
