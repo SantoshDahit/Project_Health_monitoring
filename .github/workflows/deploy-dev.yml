@@ -145,7 +145,7 @@ jobs:
           username: ${{ secrets.DEV_SANTOSH_PC_USERNAME }}
           key: ${{ secrets.DEV_SANTOSH_PC_SSH_KEY }}
           port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
-          script: |
+          script: | 
             echo "🚀 Starting deployment with zero downtime strategy..."
 
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
