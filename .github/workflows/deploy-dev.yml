@@ -143,7 +143,7 @@ jobs:
         with:
           host: ${{ secrets.DEV_SANTOSH_PC_HOST }}
           username: ${{ secrets.DEV_SANTOSH_PC_USERNAME }}
-          password: ${{ secrets.DEV_SANTOSH_PC_PASSWORD }}
+          key: ${{ secrets. DEV_SANTOSH_PC_SSH_KEY }}
           port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
           script: |
             echo "$SSH_PRIVATE_KEY" > /tmp/test_id_rsa
