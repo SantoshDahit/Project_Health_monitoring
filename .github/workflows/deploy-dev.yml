@@ -214,7 +214,7 @@ jobs:
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
               -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
-              -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
+              -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
               $IMAGE_TAG; then
               echo "✅ Container Started Successfully: $IMAGE_TAG"
