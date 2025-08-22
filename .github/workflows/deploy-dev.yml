@@ -145,6 +145,7 @@ jobs:
           username: ${{ secrets.DEV_SANTOSH_PC_USERNAME }}
           key: ${{ secrets.DEV_SANTOSH_PC_SSH_KEY }}
           port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
+          debug: true
           script: |
             echo "$SSH_PRIVATE_KEY" > /tmp/test_id_rsa
             chmod 600 /tmp/test_id_rsa
