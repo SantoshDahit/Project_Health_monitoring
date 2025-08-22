@@ -270,7 +270,7 @@ jobs:
             # Final health check on new BLUE environment
             echo "🔍 Final health check on new BLUE environment..."
             ELAPSED=0
-            BLUE_HEALTH_URL="http://localhost:${{ env.BLUE_HOST_PORT }}/actuator/health"
+            BLUE_HEALTH_URL="http://localhost:${{ env.BLUE_HOST_PORT }}/actuator/health/liveness"
             
             while [ $ELAPSED -lt 30 ]; do
               if curl -f -s $BLUE_HEALTH_URL > /dev/null 2>&1; then
