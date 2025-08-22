@@ -213,7 +213,7 @@ jobs:
             
             # STEP 3: Health check on GREEN environment
             echo "🔍 STEP 3: Health checking GREEN environment (port ${{ env.GREEN_HOST_PORT }})"
-            HEALTH_CHECK_URL="http://localhost:${{ env.GREEN_HOST_PORT }}/actuator/health"
+            HEALTH_CHECK_URL="http://localhost:${{ env.GREEN_HOST_PORT }}/actuator/health/liveness"
             TIMEOUT=${{ env.HEALTH_CHECK_TIMEOUT }}
             ELAPSED=0
             
