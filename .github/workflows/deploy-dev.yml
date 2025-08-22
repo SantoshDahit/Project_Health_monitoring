@@ -146,10 +146,29 @@ jobs:
           port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
           debug: true
           script: |
-            echo "🚀 Deploying new container on reomte dev server for ${{ env.PROFILE }}..."
+            echo "🚀 Deploying new container on remote dev server for ${{ env.PROFILE }}..."
+            
+            # Set Docker path explicitly for SSH session
+            export PATH="/usr/local/bin:$PATH"
+            DOCKER_CMD="/usr/local/bin/docker"
+            
+            # Ensure Docker Desktop is running
+            if ! pgrep -f "Docker Desktop" > /dev/null; then
+              echo "Starting Docker Desktop..."
+              open -a "Docker Desktop"
+              sleep 30
+            fi
+            
+            # Wait for Docker daemon to be ready
+            echo "Waiting for Docker daemon to be ready..."
+            until $DOCKER_CMD info >/dev/null 2>&1; do
+              echo "Docker daemon not ready, waiting..."
+              sleep 5
+            done
+            echo "Docker daemon is ready!"
             
             # Docker Hub login
-            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
+            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | $DOCKER_CMD login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
             
             # checking Image Tag
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
@@ -162,7 +181,7 @@ jobs:
             fi
             
             echo "🔄 Pulling Docker image: $IMAGE_TAG..."
-            if docker pull $IMAGE_TAG; then
+            if $DOCKER_CMD pull $IMAGE_TAG; then
               echo "✅ Docker Pull Successful: $IMAGE_TAG"
             else
               echo "❌ Docker Pull Failed! Check if the image exists in Docker Hub."
@@ -176,21 +195,21 @@ jobs:
             
             # Stop and remove existing container (각 환경별 컨테이너 유지)
             echo "🛑 Stopping and removing existing container for ${{ env.PROFILE }}..."
-            docker stop ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} || true
-            docker rm ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} || true
+            $DOCKER_CMD stop ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} || true
+            $DOCKER_CMD rm ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} || true
 
             # 이전 날짜 이미지 정리
             echo "🗑️ Cleaning up old images..."
             
             # 1. Dangling 이미지 삭제
-            docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
+            $DOCKER_CMD images -f "dangling=true" -q | xargs -r $DOCKER_CMD rmi -f || true
             
             # 2. 이전 날짜의 이미지 삭제 (현재 날짜 태그만 유지)
-            docker images --format "{{.Repository}}:{{.Tag}}" | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}\." | grep -v "$CURRENT_DATE_TAG_PATTERN" | xargs -r docker rmi || true
+            $DOCKER_CMD images --format "{{.Repository}}:{{.Tag}}" | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}\." | grep -v "$CURRENT_DATE_TAG_PATTERN" | xargs -r $DOCKER_CMD rmi || true
 
             # Run new container
             echo "🚀 Running new Docker container for ${{ env.PROFILE }}..."
-            if docker run -d --name ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} \
+            if $DOCKER_CMD run -d --name ${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }} \
               -p ${{ env.HOST_PORT }}:${{ env.CONTAINER_PORT }} \
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
@@ -205,7 +224,7 @@ jobs:
             fi
             
             echo "📊 Current Docker images:"
-            docker images | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}"
+            $DOCKER_CMD images | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}"
 
             echo "🎉 Deployment to 회사 개발 PC successful!"
 
