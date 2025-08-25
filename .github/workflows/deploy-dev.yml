@@ -202,8 +202,6 @@ jobs:
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
               -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
-              -e TZ=Asia/Seoul \
-              -e JAVA_OPTS="-Duser.timezone=Asia/Seoul -Xms512m -Xmx1024m" \
               -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
               $IMAGE_TAG; then
@@ -250,8 +248,6 @@ jobs:
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
               -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
-              -e TZ=Asia/Seoul \
-              -e JAVA_OPTS="-Duser.timezone=Asia/Seoul -Xms512m -Xmx1024m" \
               -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
               $IMAGE_TAG; then
@@ -265,8 +261,6 @@ jobs:
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
                 -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
                 -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
-                -e TZ=Asia/Seoul \
-                -e JAVA_OPTS="-Duser.timezone=Asia/Seoul -Xms512m -Xmx1024m" \
                 -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
                 --restart always \
                 $IMAGE_TAG || true
