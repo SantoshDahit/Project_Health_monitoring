@@ -202,6 +202,7 @@ jobs:
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
               -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
+              -e TZ=Asia/Seoul \
               -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
               $IMAGE_TAG; then
@@ -248,6 +249,7 @@ jobs:
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
               -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
+              -e TZ=Asia/Seoul \
               -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
               $IMAGE_TAG; then
@@ -261,6 +263,7 @@ jobs:
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
                 -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
                 -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
+                -e TZ=Asia/Seoul \
                 -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
                 --restart always \
                 $IMAGE_TAG || true
