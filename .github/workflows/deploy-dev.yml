@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - name: Blue-Green Deployment with Nginx
+      - name: Blue-Green with Nginx Switching
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_SANTOSH_PC_HOST }}
@@ -112,9 +112,12 @@ jobs:
 
             $DOCKER_CMD pull $IMAGE_TAG
 
-            # STEP 1: Start fresh GREEN
+            # STEP 1: Clean old GREEN
             $DOCKER_CMD stop $GREEN_CONTAINER || true
             $DOCKER_CMD rm $GREEN_CONTAINER || true
+
+            # STEP 2: Start new GREEN
+            echo "🟢 Starting GREEN..."
             $DOCKER_CMD run -d --name $GREEN_CONTAINER \
               -p ${{ env.GREEN_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
@@ -124,33 +127,33 @@ jobs:
               --restart always \
               $IMAGE_TAG
 
-            # STEP 2: Health check GREEN
+            # STEP 3: Health check GREEN
             HEALTH_URL="http://localhost:${{ env.GREEN_HOST_PORT }}/actuator/health/liveness"
-            echo "🔍 Health checking GREEN at $HEALTH_URL ..."
+            echo "🔍 Checking GREEN health at $HEALTH_URL..."
             ELAPSED=0
             while [ $ELAPSED -lt ${{ env.HEALTH_CHECK_TIMEOUT }} ]; do
               if curl -fs $HEALTH_URL > /dev/null; then
                 echo "✅ GREEN is healthy"
                 break
               fi
-              echo "⏳ Waiting... ${ELAPSED}s"
+              echo "⏳ Waiting for GREEN... (${ELAPSED}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
               sleep 5
               ELAPSED=$((ELAPSED+5))
             done
             if [ $ELAPSED -ge ${{ env.HEALTH_CHECK_TIMEOUT }} ]; then
-              echo "❌ GREEN failed health check. Keeping BLUE live."
+              echo "❌ GREEN failed. Keeping BLUE live."
               $DOCKER_CMD stop $GREEN_CONTAINER || true
               $DOCKER_CMD rm $GREEN_CONTAINER || true
               exit 1
             fi
 
-            # STEP 3: Switch Nginx upstream to GREEN
+            # STEP 4: Switch Nginx to GREEN
             echo "🔄 Switching Nginx to GREEN..."
-            sudo sed -i 's/localhost:10010/localhost:10015/' /etc/nginx/conf.d/health-monitor.conf
+            sudo sed -i 's/localhost:${{ env.BLUE_HOST_PORT }}/localhost:${{ env.GREEN_HOST_PORT }}/' /etc/nginx/conf.d/health-monitor.conf
             sudo nginx -s reload
             echo "✅ Nginx now serving GREEN"
 
-            # STEP 4: Recreate BLUE with new image
+            # STEP 5: Rebuild BLUE with new image
             $DOCKER_CMD stop $BLUE_CONTAINER || true
             $DOCKER_CMD rm $BLUE_CONTAINER || true
             $DOCKER_CMD run -d --name $BLUE_CONTAINER \
@@ -162,10 +165,35 @@ jobs:
               --restart always \
               $IMAGE_TAG
 
-            # Final: Clean up old dangling images
-            $DOCKER_CMD images -f "dangling=true" -q | xargs -r $DOCKER_CMD rmi -f || true
+            # (Optional) Health check BLUE before switching back
+            HEALTH_URL="http://localhost:${{ env.BLUE_HOST_PORT }}/actuator/health/liveness"
+            echo "🔍 Checking BLUE health..."
+            ELAPSED=0
+            while [ $ELAPSED -lt ${{ env.HEALTH_CHECK_TIMEOUT }} ]; do
+              if curl -fs $HEALTH_URL > /dev/null; then
+                echo "✅ BLUE is healthy"
+                break
+              fi
+              echo "⏳ Waiting for BLUE... (${ELAPSED}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
+              sleep 5
+              ELAPSED=$((ELAPSED+5))
+            done
 
-            echo "🎉 Deployment complete! GREEN is live via Nginx on port 80, BLUE running standby."
+            if [ $ELAPSED -ge ${{ env.HEALTH_CHECK_TIMEOUT }} ]; then
+              echo "⚠️ BLUE failed health check. Keeping GREEN live."
+              exit 1
+            fi
+
+            # STEP 6: Switch Nginx back to BLUE
+            echo "🔄 Switching Nginx back to BLUE..."
+            sudo sed -i 's/localhost:${{ env.GREEN_HOST_PORT }}/localhost:${{ env.BLUE_HOST_PORT }}/' /etc/nginx/conf.d/health-monitor.conf
+            sudo nginx -s reload
+            echo "✅ Nginx now serving BLUE"
+
+            # STEP 7: Stop GREEN
+            $DOCKER_CMD stop $GREEN_CONTAINER || true
+            $DOCKER_CMD rm $GREEN_CONTAINER || true
+            echo "🎉 Deployment complete. BLUE is live!"
 #name: deploy-dev
 #
 #on:
