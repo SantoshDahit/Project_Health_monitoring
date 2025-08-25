@@ -192,7 +192,7 @@ jobs:
 
             # STEP 7: Stop GREEN
             $DOCKER_CMD stop $GREEN_CONTAINER || true
-            $DOCKER_CMD rm $GREEN_CONTAINER || true
+#            $DOCKER_CMD rm $GREEN_CONTAINER || true
             echo "🎉 Deployment complete. BLUE is live!"
 #name: deploy-dev
 #
