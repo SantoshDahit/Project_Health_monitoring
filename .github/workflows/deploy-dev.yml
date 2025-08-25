@@ -138,10 +138,14 @@ jobs:
       - name: Blue-Green Deployment to Dev Server
         uses: appleboy/ssh-action@master
         with:
-          host: ${{ secrets.DEV_SANTOSH_PC_HOST }}
-          username: ${{ secrets.DEV_SANTOSH_PC_USERNAME }}
-          key: ${{ secrets.DEV_SANTOSH_PC_SSH_KEY }}
-          port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
+          host: ${{ secrets.DEV_PC_HOST }}
+          username: ${{ secrets.DEV_PC_USERNAME }}
+          password: ${{ secrets.DEV_PC_PASSWORD }}
+          port: ${{ secrets.DEV_PC_SSH_PORT }}
+#          host: ${{ secrets.DEV_SANTOSH_PC_HOST }}
+#          username: ${{ secrets.DEV_SANTOSH_PC_USERNAME }}
+#          key: ${{ secrets.DEV_SANTOSH_PC_SSH_KEY }}
+#          port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
           debug: true
           script: |
             echo "🚀 Starting Blue-Green Deployment for ${{ env.PROFILE }}..."
