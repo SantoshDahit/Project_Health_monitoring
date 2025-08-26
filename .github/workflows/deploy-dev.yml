@@ -122,6 +122,18 @@ jobs:
               local active_port=$1
               echo "Switching Nginx traffic to localhost:$active_port"
             
+              # Debug: Check if nginx command exists and is accessible
+              if ! command -v /opt/homebrew/bin/nginx &> /dev/null; then
+                echo "ERROR: nginx command not found at /opt/homebrew/bin/nginx"
+                return 1
+              fi
+            
+              # Debug: Check if config directory exists
+              if [ ! -d "$(dirname "$NGINX_UPSTREAM_FILE")" ]; then
+                echo "ERROR: Config directory does not exist: $(dirname "$NGINX_UPSTREAM_FILE")"
+                return 1
+              fi
+            
               # Backup current config if it exists
               if [ -f "$NGINX_UPSTREAM_FILE" ]; then
                 cp "$NGINX_UPSTREAM_FILE" "${NGINX_UPSTREAM_FILE}.backup"
@@ -135,7 +147,8 @@ jobs:
             EOF
             
               # Test nginx configuration
-              if sudo /opt/homebrew/bin/nginx -t 2>/dev/null; then
+              echo "Testing nginx configuration..."
+              if sudo /opt/homebrew/bin/nginx -t; then
                 if sudo /opt/homebrew/bin/nginx -s reload; then
                   echo "SUCCESS: Nginx switched to port $active_port"
                   rm -f "${NGINX_UPSTREAM_FILE}.backup"
