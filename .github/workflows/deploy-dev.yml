@@ -15,6 +15,7 @@ env:
   BLUE_HOST_PORT: 10010    # Main production port
   GREEN_HOST_PORT: 10015   # Temporary staging port
   HEALTH_CHECK_TIMEOUT: 60 # Health check timeout in seconds
+  NGINX_CONFIG_PATH: /opt/homebrew/etc/nginx/sites-enabled/healthmonitoring
 
 jobs:
   build:
@@ -65,37 +66,11 @@ jobs:
           docker push ${{ env.DATED_TAG }}
           echo "✅ Image pushed: ${{ env.DATED_TAG }}"
 
-          # Optional cleanup of old tags on Docker Hub
-          TOKEN=$(curl -s -H "Content-Type: application/json" -X POST \
-            -d "{\"username\": \"${{ env.DOCKER_HUB_USERNAME }}\", \"password\": \"${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}\"}" \
-            https://hub.docker.com/v2/users/login/ | jq -r .token)
-
-          if [ -n "$TOKEN" ]; then
-            echo "🧹 Cleaning old images..."
-            CURRENT_DATE_TAG="${{ env.PROFILE }}.${{ env.DATE_TAG }}"
-            PAGE=1
-            while true; do
-              RESPONSE=$(curl -s -H "Authorization: JWT $TOKEN" \
-                "https://hub.docker.com/v2/repositories/${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}/tags/?page=$PAGE&page_size=100")
-              PAGE_TAGS=$(echo "$RESPONSE" | jq -r ".results[] | select(.name | startswith(\"${{ env.PROFILE }}.\")) | .name")
-              [ -z "$PAGE_TAGS" ] && break
-              for TAG in $PAGE_TAGS; do
-                if [ "$TAG" != "$CURRENT_DATE_TAG" ]; then
-                  curl -s -X DELETE -H "Authorization: JWT $TOKEN" \
-                    "https://hub.docker.com/v2/repositories/${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}/tags/$TAG/" || true
-                  echo "🗑️ Deleted old tag: $TAG"
-                fi
-              done
-              [[ $(echo "$RESPONSE" | jq -r '.next') == "null" ]] && break
-              PAGE=$((PAGE+1))
-            done
-          fi
-
   deploy:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - name: Blue-Green with Nginx Switching
+      - name: Blue-Green Deployment with Nginx Load Balancing
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_SANTOSH_PC_HOST }}
@@ -103,97 +78,153 @@ jobs:
           key: ${{ secrets.DEV_SANTOSH_PC_SSH_KEY }}
           port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
           script: |
-            echo "🚀 Starting Blue-Green Deployment with Nginx..."
+            echo "🚀 Starting Blue-Green Deployment..."
             DOCKER_CMD="/usr/local/bin/docker"
 
             BLUE_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-blue"
             GREEN_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-green"
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
+            NGINX_CONFIG="${{ env.NGINX_CONFIG_PATH }}"
 
+            # Pull new image
             $DOCKER_CMD pull $IMAGE_TAG
 
-            # STEP 1: Clean old GREEN
-            $DOCKER_CMD stop $GREEN_CONTAINER || true
-            $DOCKER_CMD rm $GREEN_CONTAINER || true
+            # Function to check container health
+            check_health() {
+              local port=$1
+              local container_name=$2
+              local health_url="http://localhost:${port}/actuator/health/liveness"
+              echo "🔍 Checking health for $container_name at $health_url..."
+            
+              local elapsed=0
+              while [ $elapsed -lt ${{ env.HEALTH_CHECK_TIMEOUT }} ]; do
+                if curl -fs $health_url > /dev/null 2>&1; then
+                  echo "✅ $container_name is healthy"
+                  return 0
+                fi
+                echo "⏳ Waiting for $container_name... (${elapsed}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
+                sleep 5
+                elapsed=$((elapsed+5))
+              done
+            
+              echo "❌ $container_name failed health check"
+              return 1
+            }
 
-            # STEP 2: Start new GREEN
-            echo "🟢 Starting GREEN..."
-            $DOCKER_CMD run -d --name $GREEN_CONTAINER \
-              -p ${{ env.GREEN_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
-              -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
-              -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
-              -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
-              -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
-              --restart always \
-              $IMAGE_TAG
+            # Function to update nginx upstream
+            update_nginx_upstream() {
+              local primary_port=$1
+              local backup_port=$2
+              echo "🔄 Updating Nginx upstream - Primary: $primary_port, Backup: $backup_port"
+            
+              # Create new upstream configuration
+              cat > /tmp/upstream.conf << EOF
+            upstream backend {
+                server localhost:$primary_port max_fails=3 fail_timeout=10s;
+                server localhost:$backup_port backup;
+            }
+            EOF
 
-            # STEP 3: Health check GREEN
-            HEALTH_URL="http://localhost:${{ env.GREEN_HOST_PORT }}/actuator/health/liveness"
-            echo "🔍 Checking GREEN health at $HEALTH_URL..."
-            ELAPSED=0
-            while [ $ELAPSED -lt ${{ env.HEALTH_CHECK_TIMEOUT }} ]; do
-              if curl -fs $HEALTH_URL > /dev/null; then
-                echo "✅ GREEN is healthy"
-                break
+              # Update the nginx config
+              sudo sed -i '/upstream backend {/,/}/c\
+            upstream backend {\
+                server localhost:'$primary_port' max_fails=3 fail_timeout=10s;\
+                server localhost:'$backup_port' backup;\
+            }' $NGINX_CONFIG
+
+              # Test and reload nginx
+              if sudo /opt/homebrew/bin/nginx -t; then
+                sudo /opt/homebrew/bin/nginx -s reload
+                echo "✅ Nginx configuration updated and reloaded"
+                return 0
+              else
+                echo "❌ Nginx configuration test failed"
+                return 1
               fi
-              echo "⏳ Waiting for GREEN... (${ELAPSED}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
-              sleep 5
-              ELAPSED=$((ELAPSED+5))
-            done
-            if [ $ELAPSED -ge ${{ env.HEALTH_CHECK_TIMEOUT }} ]; then
-              echo "❌ GREEN failed. Keeping BLUE live."
+            }
+
+            # Get current active container
+            BLUE_RUNNING=$($DOCKER_CMD ps -q -f name=$BLUE_CONTAINER)
+            GREEN_RUNNING=$($DOCKER_CMD ps -q -f name=$GREEN_CONTAINER)
+
+            if [ -n "$BLUE_RUNNING" ]; then
+              ACTIVE_CONTAINER="blue"
+              ACTIVE_PORT=${{ env.BLUE_HOST_PORT }}
+              STAGING_CONTAINER="green"
+              STAGING_PORT=${{ env.GREEN_HOST_PORT }}
+              echo "📘 Blue is currently active"
+            else
+              ACTIVE_CONTAINER="green"
+              ACTIVE_PORT=${{ env.GREEN_HOST_PORT }}
+              STAGING_CONTAINER="blue"
+              STAGING_PORT=${{ env.BLUE_HOST_PORT }}
+              echo "📗 Green is currently active (or first deployment)"
+            fi
+
+            # Deploy to staging environment
+            echo "🚀 Deploying to $STAGING_CONTAINER environment..."
+            
+            # Stop and remove staging container
+            if [ "$STAGING_CONTAINER" = "blue" ]; then
+              $DOCKER_CMD stop $BLUE_CONTAINER || true
+              $DOCKER_CMD rm $BLUE_CONTAINER || true
+            
+              # Start new blue container
+              $DOCKER_CMD run -d --name $BLUE_CONTAINER \
+                -p ${{ env.BLUE_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
+                -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
+                -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
+                -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
+                -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
+                --restart always \
+                $IMAGE_TAG
+            
+              STAGING_CONTAINER_NAME=$BLUE_CONTAINER
+            else
               $DOCKER_CMD stop $GREEN_CONTAINER || true
               $DOCKER_CMD rm $GREEN_CONTAINER || true
-              exit 1
+            
+              # Start new green container
+              $DOCKER_CMD run -d --name $GREEN_CONTAINER \
+                -p ${{ env.GREEN_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
+                -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
+                -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
+                -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
+                -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
+                --restart always \
+                $IMAGE_TAG
+            
+              STAGING_CONTAINER_NAME=$GREEN_CONTAINER
             fi
 
-            # STEP 4: Switch Nginx to GREEN
-            echo "🔄 Switching Nginx to GREEN..."
-            sudo sed -i 's/localhost:${{ env.BLUE_HOST_PORT }}/localhost:${{ env.GREEN_HOST_PORT }}/' /etc/nginx/conf.d/health-monitor.conf
-            sudo nginx -s reload
-            echo "✅ Nginx now serving GREEN"
+            # Wait a moment for container to start
+            sleep 10
 
-            # STEP 5: Rebuild BLUE with new image
-            $DOCKER_CMD stop $BLUE_CONTAINER || true
-            $DOCKER_CMD rm $BLUE_CONTAINER || true
-            $DOCKER_CMD run -d --name $BLUE_CONTAINER \
-              -p ${{ env.BLUE_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
-              -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
-              -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
-              -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
-              -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
-              --restart always \
-              $IMAGE_TAG
-
-            # (Optional) Health check BLUE before switching back
-            HEALTH_URL="http://localhost:${{ env.BLUE_HOST_PORT }}/actuator/health/liveness"
-            echo "🔍 Checking BLUE health..."
-            ELAPSED=0
-            while [ $ELAPSED -lt ${{ env.HEALTH_CHECK_TIMEOUT }} ]; do
-              if curl -fs $HEALTH_URL > /dev/null; then
-                echo "✅ BLUE is healthy"
-                break
-              fi
-              echo "⏳ Waiting for BLUE... (${ELAPSED}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
-              sleep 5
-              ELAPSED=$((ELAPSED+5))
-            done
-
-            if [ $ELAPSED -ge ${{ env.HEALTH_CHECK_TIMEOUT }} ]; then
-              echo "⚠️ BLUE failed health check. Keeping GREEN live."
+            # Health check staging container
+            if check_health $STAGING_PORT $STAGING_CONTAINER_NAME; then
+              echo "✅ Staging deployment successful"
+            
+              # Switch traffic to staging (make it primary)
+              update_nginx_upstream $STAGING_PORT $ACTIVE_PORT
+            
+              echo "🎉 Deployment complete! Traffic switched to $STAGING_CONTAINER"
+              echo "📊 Active: $STAGING_CONTAINER:$STAGING_PORT, Backup: $ACTIVE_CONTAINER:$ACTIVE_PORT"
+            
+              # Optional: Stop old active container after successful switch
+              # Uncomment if you want to free resources immediately
+              # sleep 30  # Give some time for connections to drain
+              # if [ "$ACTIVE_CONTAINER" = "blue" ]; then
+              #   $DOCKER_CMD stop $BLUE_CONTAINER || true
+              # else
+              #   $DOCKER_CMD stop $GREEN_CONTAINER || true
+              # fi
+            
+            else
+              echo "❌ Staging deployment failed. Keeping current active container."
+              $DOCKER_CMD stop $STAGING_CONTAINER_NAME || true
+              $DOCKER_CMD rm $STAGING_CONTAINER_NAME || true
               exit 1
             fi
-
-            # STEP 6: Switch Nginx back to BLUE
-            echo "🔄 Switching Nginx back to BLUE..."
-            sudo sed -i 's/localhost:${{ env.GREEN_HOST_PORT }}/localhost:${{ env.BLUE_HOST_PORT }}/' /etc/nginx/conf.d/health-monitor.conf
-            sudo nginx -s reload
-            echo "✅ Nginx now serving BLUE"
-
-            # STEP 7: Stop GREEN
-            $DOCKER_CMD stop $GREEN_CONTAINER || true
-
-            echo "🎉 Deployment complete. BLUE is live!"
 #name: deploy-dev
 #
 #on:
