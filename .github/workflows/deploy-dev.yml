@@ -111,43 +111,58 @@ jobs:
               return 1
             }
             
-            # Function to update nginx upstream (passwordless sudo required)
+            # Function to check container health
+            check_health() {
+              local port=$1
+              local container_name=$2
+              local health_url="http://localhost:${port}/actuator/health/liveness"
+              echo "🔍 Checking health for $container_name at $health_url..."
+            
+              local elapsed=0
+              while [ $elapsed -lt ${{ env.HEALTH_CHECK_TIMEOUT }} ]; do
+                if curl -fs $health_url > /dev/null 2>&1; then
+                  echo "✅ $container_name is healthy"
+                  return 0
+                fi
+                echo "⏳ Waiting for $container_name... (${elapsed}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
+                sleep 5
+                elapsed=$((elapsed+5))
+              done
+            
+              echo "❌ $container_name failed health check"
+              return 1
+            }
+
+            # Function to update nginx upstream
             update_nginx_upstream() {
-            local active_port=$1
-            echo "Switching Nginx traffic to localhost:$active_port"
+              local primary_port=$1
+              local backup_port=$2
+              echo "🔄 Updating Nginx upstream - Primary: $primary_port, Backup: $backup_port"
             
-            # Create temp file with new config in user's home directory
-            TEMP_CONFIG="/tmp/nginx_upstream_$$"
-            
-            # Generate new upstream config
-            cat > $TEMP_CONFIG << EOF
+              # Create new upstream configuration
+              cat > /tmp/upstream.conf << EOF
             upstream backend {
-            server localhost:$active_port max_fails=3 fail_timeout=10s;
+                server localhost:$primary_port max_fails=3 fail_timeout=10s;
+                server localhost:$backup_port backup;
             }
             EOF
-              # Use sudo to backup and update the config
-              sudo cp $NGINX_CONFIG ${NGINX_CONFIG}.backup
-              
-              # Replace the upstream block using sudo
+
+              # Update the nginx config
               sudo sed -i '/upstream backend {/,/}/c\
-              upstream backend {\
-              server localhost:'$active_port' max_fails=3 fail_timeout=10s;\
+            upstream backend {\
+                server localhost:'$primary_port' max_fails=3 fail_timeout=10s;\
+                server localhost:'$backup_port' backup;\
             }' $NGINX_CONFIG
-          
-            # Test nginx config
-            if sudo /opt/homebrew/bin/nginx -t; then
-              sudo /opt/homebrew/bin/nginx -s reload
-              echo "SUCCESS: Nginx switched to port $active_port"
-              sudo rm -f ${NGINX_CONFIG}.backup
-              rm -f $TEMP_CONFIG
-              return 0
-            else
-              echo "FAILED: Nginx configuration test failed"
-              # Restore backup
-              sudo mv ${NGINX_CONFIG}.backup $NGINX_CONFIG
-              rm -f $TEMP_CONFIG
-              return 1
-            fi
+
+              # Test and reload nginx
+              if sudo /opt/homebrew/bin/nginx -t; then
+                sudo /opt/homebrew/bin/nginx -s reload
+                echo "✅ Nginx configuration updated and reloaded"
+                return 0
+              else
+                echo "❌ Nginx configuration test failed"
+                return 1
+              fi
             }
             
             # Check current running containers
