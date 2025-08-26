@@ -113,33 +113,41 @@ jobs:
             
             # Function to update nginx upstream (passwordless sudo required)
             update_nginx_upstream() {
-              local active_port=$1
-              echo "Switching Nginx traffic to localhost:$active_port"
+            local active_port=$1
+            echo "Switching Nginx traffic to localhost:$active_port"
             
-              # Create backup of current config
-              cp $NGINX_CONFIG ${NGINX_CONFIG}.backup
+            # Create temp file with new config in user's home directory
+            TEMP_CONFIG="/tmp/nginx_upstream_$$"
             
-              # Update nginx config to point to the active port
-              sed '/upstream backend {/,/}/c\
-            upstream backend {\
-                server localhost:'$active_port' max_fails=3 fail_timeout=10s;\
-            }' $NGINX_CONFIG > ${NGINX_CONFIG}.tmp
-            
-              # Move new config into place
-              mv ${NGINX_CONFIG}.tmp $NGINX_CONFIG
-            
-              # Test nginx config (this needs passwordless sudo)
-              if sudo /opt/homebrew/bin/nginx -t; then
-                sudo /opt/homebrew/bin/nginx -s reload
-                echo "SUCCESS: Nginx switched to port $active_port"
-                rm -f ${NGINX_CONFIG}.backup
-                return 0
-              else
-                echo "FAILED: Nginx configuration test failed"
-                # Restore backup
-                mv ${NGINX_CONFIG}.backup $NGINX_CONFIG
-                return 1
-              fi
+            # Generate new upstream config
+            cat > $TEMP_CONFIG << EOF
+            upstream backend {
+            server localhost:$active_port max_fails=3 fail_timeout=10s;
+            }
+            EOF
+              # Use sudo to backup and update the config
+              sudo cp $NGINX_CONFIG ${NGINX_CONFIG}.backup
+              
+              # Replace the upstream block using sudo
+              sudo sed -i '/upstream backend {/,/}/c\
+              upstream backend {\
+              server localhost:'$active_port' max_fails=3 fail_timeout=10s;\
+            }' $NGINX_CONFIG
+          
+            # Test nginx config
+            if sudo /opt/homebrew/bin/nginx -t; then
+              sudo /opt/homebrew/bin/nginx -s reload
+              echo "SUCCESS: Nginx switched to port $active_port"
+              sudo rm -f ${NGINX_CONFIG}.backup
+              rm -f $TEMP_CONFIG
+              return 0
+            else
+              echo "FAILED: Nginx configuration test failed"
+              # Restore backup
+              sudo mv ${NGINX_CONFIG}.backup $NGINX_CONFIG
+              rm -f $TEMP_CONFIG
+              return 1
+            fi
             }
             
             # Check current running containers
