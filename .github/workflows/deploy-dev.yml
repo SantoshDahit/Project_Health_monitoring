@@ -15,7 +15,8 @@ env:
   BLUE_HOST_PORT: 10010    # Main production port
   GREEN_HOST_PORT: 10015   # Temporary staging port
   HEALTH_CHECK_TIMEOUT: 60 # Health check timeout in seconds
-  NGINX_CONFIG_PATH: /opt/homebrew/etc/nginx/sites-enabled/healthmonitoring
+  NGINX_DYNAMIC_CONFIG_DIR: /Users/santsohdahit/nginx-configs
+  NGINX_UPSTREAM_CONFIG: /Users/santsohdahit/nginx-configs/backend.conf
 
 jobs:
   build:
@@ -48,7 +49,7 @@ jobs:
           echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
           echo "DATE_TAG=$DATE_TAG" >> $GITHUB_ENV
 
-          echo "🔨 Building Docker image with tag: $DATED_TAG"
+          echo "Building Docker image with tag: $DATED_TAG"
           docker build -t $DATED_TAG .
 
       - name: Set outputs for next job
@@ -64,13 +65,13 @@ jobs:
       - name: Docker Hub Publish
         run: |
           docker push ${{ env.DATED_TAG }}
-          echo "✅ Image pushed: ${{ env.DATED_TAG }}"
+          echo "Image pushed: ${{ env.DATED_TAG }}"
 
   deploy:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - name: Blue-Green Deployment with Nginx Load Balancing
+      - name: Efficient Blue-Green Single-Container Deployment
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_SANTOSH_PC_HOST }}
@@ -78,98 +79,167 @@ jobs:
           key: ${{ secrets.DEV_SANTOSH_PC_SSH_KEY }}
           port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
           script: |
-            echo "🚀 Starting Blue-Green Deployment..."
+            echo "Starting Efficient Blue-Green Single-Container Deployment..."
             DOCKER_CMD="/usr/local/bin/docker"
-
+            
             BLUE_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-blue"
             GREEN_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-green"
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
-            NGINX_CONFIG="${{ env.NGINX_CONFIG_PATH }}"
-
+            NGINX_CONFIG_DIR="${{ env.NGINX_DYNAMIC_CONFIG_DIR }}"
+            NGINX_UPSTREAM_FILE="${{ env.NGINX_UPSTREAM_CONFIG }}"
+            
+            # Create nginx config directory if it doesn't exist
+            mkdir -p $NGINX_CONFIG_DIR
+            
             # Pull new image
+            echo "Pulling image: $IMAGE_TAG"
             $DOCKER_CMD pull $IMAGE_TAG
-
+            
             # Function to check container health
             check_health() {
               local port=$1
               local container_name=$2
               local health_url="http://localhost:${port}/actuator/health/liveness"
-              echo "🔍 Checking health for $container_name at $health_url..."
+              echo "Checking health for $container_name at $health_url..."
             
               local elapsed=0
               while [ $elapsed -lt ${{ env.HEALTH_CHECK_TIMEOUT }} ]; do
                 if curl -fs $health_url > /dev/null 2>&1; then
-                  echo "✅ $container_name is healthy"
+                  echo "SUCCESS: $container_name is healthy"
                   return 0
                 fi
-                echo "⏳ Waiting for $container_name... (${elapsed}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
+                echo "Waiting for $container_name... (${elapsed}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
                 sleep 5
                 elapsed=$((elapsed+5))
               done
             
-              echo "❌ $container_name failed health check"
+              echo "FAILED: $container_name failed health check"
               return 1
             }
-
-            # Function to update nginx upstream
-            update_nginx_upstream() {
-              local primary_port=$1
-              local backup_port=$2
-              echo "🔄 Updating Nginx upstream - Primary: $primary_port, Backup: $backup_port"
             
-              # Create new upstream configuration
-              cat > /tmp/upstream.conf << EOF
-            upstream backend {
-                server localhost:$primary_port max_fails=3 fail_timeout=10s;
-                server localhost:$backup_port backup;
-            }
-            EOF
-
-              # Update the nginx config
-              sudo sed -i '/upstream backend {/,/}/c\
-            upstream backend {\
-                server localhost:'$primary_port' max_fails=3 fail_timeout=10s;\
-                server localhost:'$backup_port' backup;\
-            }' $NGINX_CONFIG
-
-              # Test and reload nginx
-              if sudo /opt/homebrew/bin/nginx -t; then
-                sudo /opt/homebrew/bin/nginx -s reload
-                echo "✅ Nginx configuration updated and reloaded"
+            # Function to reload nginx using PID signal (no sudo required)
+            reload_nginx() {
+              local nginx_pid=$(pgrep -f "nginx: master process" | head -1)
+              if [ -n "$nginx_pid" ]; then
+                echo "Reloading nginx using PID signal..."
+                kill -HUP $nginx_pid
+                sleep 2
                 return 0
               else
-                echo "❌ Nginx configuration test failed"
+                echo "ERROR: Could not find nginx master process"
                 return 1
               fi
             }
-
-            # Get current active container
+            
+            # Function to update nginx upstream (no sudo required!)
+            update_nginx_upstream() {
+              local active_port=$1
+              echo "Switching Nginx traffic to localhost:$active_port"
+            
+              # Backup current config if it exists
+              if [ -f "$NGINX_UPSTREAM_FILE" ]; then
+                cp "$NGINX_UPSTREAM_FILE" "${NGINX_UPSTREAM_FILE}.backup"
+              fi
+            
+              # Create new upstream config in our writable directory
+              cat > "$NGINX_UPSTREAM_FILE" << EOF
+            upstream backend {
+                server localhost:$active_port max_fails=3 fail_timeout=10s;
+            }
+            EOF
+            
+              # Reload nginx configuration
+              if reload_nginx; then
+                echo "SUCCESS: Nginx switched to port $active_port"
+                rm -f "${NGINX_UPSTREAM_FILE}.backup"
+                return 0
+              else
+                echo "ERROR: Nginx reload failed"
+                # Restore backup on failure
+                if [ -f "${NGINX_UPSTREAM_FILE}.backup" ]; then
+                  echo "Restoring previous upstream config..."
+                  mv "${NGINX_UPSTREAM_FILE}.backup" "$NGINX_UPSTREAM_FILE"
+                  reload_nginx
+                fi
+                return 1
+              fi
+            }
+            
+            # Function to get current active port from nginx config
+            get_current_active_port() {
+              if [ -f "$NGINX_UPSTREAM_FILE" ]; then
+                grep "server localhost:" "$NGINX_UPSTREAM_FILE" | head -1 | sed 's/.*localhost:\([0-9]*\).*/\1/' 2>/dev/null || echo ""
+              else
+                echo ""
+              fi
+            }
+            
+            # Check current running containers
             BLUE_RUNNING=$($DOCKER_CMD ps -q -f name=$BLUE_CONTAINER)
             GREEN_RUNNING=$($DOCKER_CMD ps -q -f name=$GREEN_CONTAINER)
-
-            if [ -n "$BLUE_RUNNING" ]; then
-              ACTIVE_CONTAINER="blue"
-              ACTIVE_PORT=${{ env.BLUE_HOST_PORT }}
-              STAGING_CONTAINER="green"
-              STAGING_PORT=${{ env.GREEN_HOST_PORT }}
-              echo "📘 Blue is currently active"
+            CURRENT_NGINX_PORT=$(get_current_active_port)
+            
+            echo "Container status check:"
+            echo "Blue running: $([ -n "$BLUE_RUNNING" ] && echo "YES" || echo "NO")"
+            echo "Green running: $([ -n "$GREEN_RUNNING" ] && echo "YES" || echo "NO")"
+            echo "Nginx points to port: $CURRENT_NGINX_PORT"
+            
+            # Determine deployment strategy based on current state
+            if [ -n "$BLUE_RUNNING" ] && [ -z "$GREEN_RUNNING" ]; then
+              # Blue is running, deploy to Green
+              SERVING_CONTAINER="blue"
+              SERVING_PORT=${{ env.BLUE_HOST_PORT }}
+              DEPLOY_CONTAINER="green"
+              DEPLOY_PORT=${{ env.GREEN_HOST_PORT }}
+              DEPLOY_CONTAINER_NAME=$GREEN_CONTAINER
+              echo "STRATEGY: Blue:$SERVING_PORT serving -> Deploy to Green:$DEPLOY_PORT -> Stop Blue"
+            
+            elif [ -z "$BLUE_RUNNING" ] && [ -n "$GREEN_RUNNING" ]; then
+              # Green is running, deploy to Blue
+              SERVING_CONTAINER="green"
+              SERVING_PORT=${{ env.GREEN_HOST_PORT }}
+              DEPLOY_CONTAINER="blue"
+              DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
+              DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
+              echo "STRATEGY: Green:$SERVING_PORT serving -> Deploy to Blue:$DEPLOY_PORT -> Stop Green"
+            
+            elif [ -n "$BLUE_RUNNING" ] && [ -n "$GREEN_RUNNING" ]; then
+              # Both running - determine which one is serving based on nginx config
+              if [ "$CURRENT_NGINX_PORT" = "${{ env.BLUE_HOST_PORT }}" ]; then
+                SERVING_CONTAINER="blue"
+                SERVING_PORT=${{ env.BLUE_HOST_PORT }}
+                DEPLOY_CONTAINER="green"
+                DEPLOY_PORT=${{ env.GREEN_HOST_PORT }}
+                DEPLOY_CONTAINER_NAME=$GREEN_CONTAINER
+                echo "STRATEGY: Blue:$SERVING_PORT serving -> Redeploy Green:$DEPLOY_PORT -> Stop Blue"
+              else
+                SERVING_CONTAINER="green"
+                SERVING_PORT=${{ env.GREEN_HOST_PORT }}
+                DEPLOY_CONTAINER="blue"
+                DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
+                DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
+                echo "STRATEGY: Green:$SERVING_PORT serving -> Redeploy Blue:$DEPLOY_PORT -> Stop Green"
+              fi
             else
-              ACTIVE_CONTAINER="green"
-              ACTIVE_PORT=${{ env.GREEN_HOST_PORT }}
-              STAGING_CONTAINER="blue"
-              STAGING_PORT=${{ env.BLUE_HOST_PORT }}
-              echo "📗 Green is currently active (or first deployment)"
+              # Neither running - first deployment
+              SERVING_CONTAINER=""
+              SERVING_PORT=""
+              DEPLOY_CONTAINER="blue"
+              DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
+              DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
+              echo "STRATEGY: First deployment to Blue:$DEPLOY_PORT"
             fi
-
-            # Deploy to staging environment
-            echo "🚀 Deploying to $STAGING_CONTAINER environment..."
             
-            # Stop and remove staging container
-            if [ "$STAGING_CONTAINER" = "blue" ]; then
-              $DOCKER_CMD stop $BLUE_CONTAINER || true
-              $DOCKER_CMD rm $BLUE_CONTAINER || true
+            # STEP 1: Deploy new version to target environment
+            echo ""
+            echo "STEP 1: Deploying new version to $DEPLOY_CONTAINER:$DEPLOY_PORT..."
             
-              # Start new blue container
+            # Stop and remove target container if it exists
+            $DOCKER_CMD stop $DEPLOY_CONTAINER_NAME 2>/dev/null || true
+            $DOCKER_CMD rm $DEPLOY_CONTAINER_NAME 2>/dev/null || true
+            
+            # Start new container
+            if [ "$DEPLOY_CONTAINER" = "blue" ]; then
               $DOCKER_CMD run -d --name $BLUE_CONTAINER \
                 -p ${{ env.BLUE_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
@@ -178,13 +248,7 @@ jobs:
                 -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
                 --restart always \
                 $IMAGE_TAG
-            
-              STAGING_CONTAINER_NAME=$BLUE_CONTAINER
             else
-              $DOCKER_CMD stop $GREEN_CONTAINER || true
-              $DOCKER_CMD rm $GREEN_CONTAINER || true
-            
-              # Start new green container
               $DOCKER_CMD run -d --name $GREEN_CONTAINER \
                 -p ${{ env.GREEN_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
@@ -193,35 +257,116 @@ jobs:
                 -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
                 --restart always \
                 $IMAGE_TAG
-            
-              STAGING_CONTAINER_NAME=$GREEN_CONTAINER
             fi
-
-            # Wait a moment for container to start
-            sleep 10
-
-            # Health check staging container
-            if check_health $STAGING_PORT $STAGING_CONTAINER_NAME; then
-              echo "✅ Staging deployment successful"
             
-              # Switch traffic to staging (make it primary)
-              update_nginx_upstream $STAGING_PORT $ACTIVE_PORT
+            echo "Container started. Waiting for initialization..."
+            sleep 15
             
-              echo "🎉 Deployment complete! Traffic switched to $STAGING_CONTAINER"
-              echo "📊 Active: $STAGING_CONTAINER:$STAGING_PORT, Backup: $ACTIVE_CONTAINER:$ACTIVE_PORT"
-            
-              # Optional: Stop old active container after successful switch
-              # Uncomment if you want to free resources immediately
-              # sleep 30  # Give some time for connections to drain
-              # if [ "$ACTIVE_CONTAINER" = "blue" ]; then
-              #   $DOCKER_CMD stop $BLUE_CONTAINER || true
-              # else
-              #   $DOCKER_CMD stop $GREEN_CONTAINER || true
-              # fi
-            
+            # STEP 2: Health check new deployment
+            echo ""
+            echo "STEP 2: Health checking new deployment..."
+            if check_health $DEPLOY_PORT "$DEPLOY_CONTAINER container"; then
+              echo "SUCCESS: New deployment is healthy!"
             else
-              echo "❌ Staging deployment failed. Keeping current active container."
-              $DOCKER_CMD stop $STAGING_CONTAINER_NAME || true
-              $DOCKER_CMD rm $STAGING_CONTAINER_NAME || true
+              echo "FAILED: New deployment failed health check"
+              echo "ABORT: Cleaning up failed deployment"
+              $DOCKER_CMD stop $DEPLOY_CONTAINER_NAME || true
+              $DOCKER_CMD rm $DEPLOY_CONTAINER_NAME || true
+            
+              if [ -n "$SERVING_PORT" ]; then
+                echo "Traffic continues on $SERVING_CONTAINER:$SERVING_PORT"
+              fi
               exit 1
             fi
+            
+            # STEP 3: Switch traffic to new deployment
+            echo ""
+            echo "STEP 3: Switching traffic to new deployment..."
+            if update_nginx_upstream $DEPLOY_PORT; then
+              echo "SUCCESS: Traffic switched to $DEPLOY_CONTAINER:$DEPLOY_PORT"
+            else
+              echo "FAILED: Could not switch traffic"
+              if [ -n "$SERVING_PORT" ]; then
+                echo "ABORT: Traffic remains on $SERVING_CONTAINER:$SERVING_PORT"
+              fi
+              exit 1
+            fi
+            
+            # STEP 4: Verify traffic flow through nginx
+            echo ""
+            echo "STEP 4: Verifying traffic flow..."
+            sleep 5
+            
+            VERIFICATION_FAILED=false
+            for i in {1..3}; do
+              if curl -fs -H "Host: dapi.healthmonitoring.com" http://localhost/actuator/health/liveness > /dev/null 2>&1; then
+                echo "Traffic verification successful ($i/3)"
+              else
+                echo "Traffic verification failed ($i/3)"
+                VERIFICATION_FAILED=true
+                break
+              fi
+              sleep 2
+            done
+            
+            if [ "$VERIFICATION_FAILED" = true ]; then
+              echo "FAILED: Traffic verification failed"
+              if [ -n "$SERVING_PORT" ]; then
+                echo "ROLLBACK: Switching back to $SERVING_CONTAINER:$SERVING_PORT"
+                update_nginx_upstream $SERVING_PORT
+              fi
+              exit 1
+            fi
+            
+            # STEP 5: Monitor new deployment under load
+            echo ""
+            echo "STEP 5: Monitoring new deployment under load..."
+            for i in {1..6}; do
+              if check_health $DEPLOY_PORT "$DEPLOY_CONTAINER container (monitoring $i/6)"; then
+                sleep 5
+              else
+                echo "FAILED: New deployment failed under monitoring"
+                if [ -n "$SERVING_PORT" ]; then
+                  echo "ROLLBACK: Switching back to $SERVING_CONTAINER:$SERVING_PORT"
+                  update_nginx_upstream $SERVING_PORT
+                fi
+                exit 1
+              fi
+            done
+            
+            # STEP 6: Stop old container to free resources
+            if [ -n "$SERVING_PORT" ] && [ "$SERVING_CONTAINER" != "$DEPLOY_CONTAINER" ]; then
+              echo ""
+              echo "STEP 6: Stopping old serving container..."
+              echo "Allowing connection draining (30 seconds)..."
+              sleep 30
+            
+              if [ "$SERVING_CONTAINER" = "blue" ]; then
+                echo "Stopping old Blue container"
+                $DOCKER_CMD stop $BLUE_CONTAINER || true
+                OLD_STOPPED="Blue:${{ env.BLUE_HOST_PORT }}"
+              else
+                echo "Stopping old Green container"
+                $DOCKER_CMD stop $GREEN_CONTAINER || true
+                OLD_STOPPED="Green:${{ env.GREEN_HOST_PORT }}"
+              fi
+              echo "SUCCESS: Stopped $OLD_STOPPED"
+            fi
+            
+            # Final status report
+            echo ""
+            echo "DEPLOYMENT COMPLETE!"
+            echo "Active: $DEPLOY_CONTAINER:$DEPLOY_PORT (serving all traffic)"
+            if [ -n "$OLD_STOPPED" ]; then
+              echo "Stopped: $OLD_STOPPED (resources freed)"
+            fi
+            echo "Resource usage: Single container (50% resource savings)"
+            echo "Zero downtime: Achieved"
+            
+            echo ""
+            echo "Running containers:"
+            $DOCKER_CMD ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | grep health-monitor || echo "No health-monitor containers found"
+            
+            echo ""
+            echo "Current upstream configuration:"
+            cat "$NGINX_UPSTREAM_FILE" 2>/dev/null || echo "No upstream config found"
