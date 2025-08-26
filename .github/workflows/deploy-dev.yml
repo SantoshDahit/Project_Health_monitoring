@@ -15,8 +15,8 @@ env:
   BLUE_HOST_PORT: 10010    # Main production port
   GREEN_HOST_PORT: 10015   # Temporary staging port
   HEALTH_CHECK_TIMEOUT: 60 # Health check timeout in seconds
-  NGINX_DYNAMIC_CONFIG_DIR: /home/santsohdahit/nginx-configs
-  NGINX_UPSTREAM_CONFIG: /home/santsohdahit/nginx-configs/backend.conf
+  NGINX_DYNAMIC_CONFIG_DIR: /Users/santsohdahit/nginx-configs
+  NGINX_UPSTREAM_CONFIG: /Users/santsohdahit/nginx-configs/backend.conf
 
 jobs:
   build:
