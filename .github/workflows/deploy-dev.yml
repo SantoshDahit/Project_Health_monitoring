@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - name: Safe Blue-Green Zero-Downtime Deployment
+      - name: Blue-Green Deployment with Nginx Load Balancing
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_SANTOSH_PC_HOST }}
@@ -78,39 +78,17 @@ jobs:
           key: ${{ secrets.DEV_SANTOSH_PC_SSH_KEY }}
           port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
           script: |
-            echo "Starting Safe Blue-Green Zero-Downtime Deployment..."
+            echo "🚀 Starting Blue-Green Deployment..."
             DOCKER_CMD="/usr/local/bin/docker"
-            
+
             BLUE_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-blue"
             GREEN_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-green"
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
             NGINX_CONFIG="${{ env.NGINX_CONFIG_PATH }}"
-            
+
             # Pull new image
             $DOCKER_CMD pull $IMAGE_TAG
-            
-            # Function to check container health
-            check_health() {
-              local port=$1
-              local container_name=$2
-              local health_url="http://localhost:${port}/actuator/health/liveness"
-              echo "Checking health for $container_name at $health_url..."
-            
-              local elapsed=0
-              while [ $elapsed -lt ${{ env.HEALTH_CHECK_TIMEOUT }} ]; do
-                if curl -fs $health_url > /dev/null 2>&1; then
-                  echo "SUCCESS: $container_name is healthy"
-                  return 0
-                fi
-                echo "Waiting for $container_name... (${elapsed}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
-                sleep 5
-                elapsed=$((elapsed+5))
-              done
-            
-              echo "FAILED: $container_name failed health check"
-              return 1
-            }
-            
+
             # Function to check container health
             check_health() {
               local port=$1
@@ -164,77 +142,34 @@ jobs:
                 return 1
               fi
             }
-            
-            # Check current running containers
+
+            # Get current active container
             BLUE_RUNNING=$($DOCKER_CMD ps -q -f name=$BLUE_CONTAINER)
             GREEN_RUNNING=$($DOCKER_CMD ps -q -f name=$GREEN_CONTAINER)
-            
-            # Determine deployment strategy
-            if [ -n "$BLUE_RUNNING" ] && [ -z "$GREEN_RUNNING" ]; then
-              # Blue is running, deploy to Green
-              SERVING_CONTAINER="blue"
-              SERVING_PORT=${{ env.BLUE_HOST_PORT }}
-              DEPLOY_CONTAINER="green"
-              DEPLOY_PORT=${{ env.GREEN_HOST_PORT }}
-              DEPLOY_CONTAINER_NAME=$GREEN_CONTAINER
-              STOP_CONTAINER_NAME=""  # Don't stop anything initially
-              echo "STRATEGY: Blue:$SERVING_PORT serving -> Deploy to Green:$DEPLOY_PORT"
-            
-            elif [ -z "$BLUE_RUNNING" ] && [ -n "$GREEN_RUNNING" ]; then
-              # Green is running, deploy to Blue
-              SERVING_CONTAINER="green"
-              SERVING_PORT=${{ env.GREEN_HOST_PORT }}
-              DEPLOY_CONTAINER="blue"
-              DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
-              DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
-              STOP_CONTAINER_NAME=""  # Don't stop anything initially
-              echo "STRATEGY: Green:$SERVING_PORT serving -> Deploy to Blue:$DEPLOY_PORT"
-            
-            elif [ -n "$BLUE_RUNNING" ] && [ -n "$GREEN_RUNNING" ]; then
-              # Both running - check which one nginx is pointing to
-              NGINX_PORT=$(grep -A 10 "upstream backend" $NGINX_CONFIG | grep "server localhost:" | head -1 | sed 's/.*localhost:\([0-9]*\).*/\1/')
-              if [ "$NGINX_PORT" = "${{ env.BLUE_HOST_PORT }}" ]; then
-                SERVING_CONTAINER="blue"
-                SERVING_PORT=${{ env.BLUE_HOST_PORT }}
-                DEPLOY_CONTAINER="green"
-                DEPLOY_PORT=${{ env.GREEN_HOST_PORT }}
-                DEPLOY_CONTAINER_NAME=$GREEN_CONTAINER
-                STOP_CONTAINER_NAME=$GREEN_CONTAINER  # Stop green first, then redeploy to it
-                echo "STRATEGY: Blue:$SERVING_PORT serving -> Redeploy to Green:$DEPLOY_PORT"
-              else
-                SERVING_CONTAINER="green"
-                SERVING_PORT=${{ env.GREEN_HOST_PORT }}
-                DEPLOY_CONTAINER="blue"  
-                DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
-                DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
-                STOP_CONTAINER_NAME=$BLUE_CONTAINER  # Stop blue first, then redeploy to it
-                echo "STRATEGY: Green:$SERVING_PORT serving -> Redeploy to Blue:$DEPLOY_PORT"
-              fi
+
+            if [ -n "$BLUE_RUNNING" ]; then
+              ACTIVE_CONTAINER="blue"
+              ACTIVE_PORT=${{ env.BLUE_HOST_PORT }}
+              STAGING_CONTAINER="green"
+              STAGING_PORT=${{ env.GREEN_HOST_PORT }}
+              echo "📘 Blue is currently active"
             else
-              # Neither running - first deployment
-              SERVING_CONTAINER=""
-              SERVING_PORT=""
-              DEPLOY_CONTAINER="blue"
-              DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
-              DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
-              STOP_CONTAINER_NAME=""
-              echo "STRATEGY: First deployment to Blue:$DEPLOY_PORT"
+              ACTIVE_CONTAINER="green"
+              ACTIVE_PORT=${{ env.GREEN_HOST_PORT }}
+              STAGING_CONTAINER="blue"
+              STAGING_PORT=${{ env.BLUE_HOST_PORT }}
+              echo "📗 Green is currently active (or first deployment)"
             fi
+
+            # Deploy to staging environment
+            echo "🚀 Deploying to $STAGING_CONTAINER environment..."
             
-            # STEP 1: Stop target container if it's running
-            if [ -n "$STOP_CONTAINER_NAME" ]; then
-              echo ""
-              echo "STEP 1: Stopping target container for redeployment..."
-              $DOCKER_CMD stop $STOP_CONTAINER_NAME || true
-              $DOCKER_CMD rm $STOP_CONTAINER_NAME || true
-              echo "SUCCESS: Stopped $STOP_CONTAINER_NAME"
-            fi
+            # Stop and remove staging container
+            if [ "$STAGING_CONTAINER" = "blue" ]; then
+              $DOCKER_CMD stop $BLUE_CONTAINER || true
+              $DOCKER_CMD rm $BLUE_CONTAINER || true
             
-            # STEP 2: Deploy new version to target
-            echo ""
-            echo "STEP 2: Deploying new version to $DEPLOY_CONTAINER:$DEPLOY_PORT..."
-            
-            if [ "$DEPLOY_CONTAINER" = "blue" ]; then
+              # Start new blue container
               $DOCKER_CMD run -d --name $BLUE_CONTAINER \
                 -p ${{ env.BLUE_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
@@ -243,7 +178,13 @@ jobs:
                 -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
                 --restart always \
                 $IMAGE_TAG
+            
+              STAGING_CONTAINER_NAME=$BLUE_CONTAINER
             else
+              $DOCKER_CMD stop $GREEN_CONTAINER || true
+              $DOCKER_CMD rm $GREEN_CONTAINER || true
+            
+              # Start new green container
               $DOCKER_CMD run -d --name $GREEN_CONTAINER \
                 -p ${{ env.GREEN_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
@@ -252,111 +193,35 @@ jobs:
                 -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
                 --restart always \
                 $IMAGE_TAG
+            
+              STAGING_CONTAINER_NAME=$GREEN_CONTAINER
             fi
+
+            # Wait a moment for container to start
+            sleep 10
+
+            # Health check staging container
+            if check_health $STAGING_PORT $STAGING_CONTAINER_NAME; then
+              echo "✅ Staging deployment successful"
             
-            echo "Waiting for container to initialize..."
-            sleep 15
+              # Switch traffic to staging (make it primary)
+              update_nginx_upstream $STAGING_PORT $ACTIVE_PORT
             
-            # STEP 3: Health check new deployment
-            echo ""
-            echo "STEP 3: Health checking new deployment..."
-            if check_health $DEPLOY_PORT "$DEPLOY_CONTAINER container"; then
-              echo "SUCCESS: New deployment is healthy!"
+              echo "🎉 Deployment complete! Traffic switched to $STAGING_CONTAINER"
+              echo "📊 Active: $STAGING_CONTAINER:$STAGING_PORT, Backup: $ACTIVE_CONTAINER:$ACTIVE_PORT"
+            
+              # Optional: Stop old active container after successful switch
+              # Uncomment if you want to free resources immediately
+              # sleep 30  # Give some time for connections to drain
+              # if [ "$ACTIVE_CONTAINER" = "blue" ]; then
+              #   $DOCKER_CMD stop $BLUE_CONTAINER || true
+              # else
+              #   $DOCKER_CMD stop $GREEN_CONTAINER || true
+              # fi
+            
             else
-              echo "FAILED: New deployment failed health check"
-              echo "ABORT: Cleaning up failed deployment"
-              $DOCKER_CMD stop $DEPLOY_CONTAINER_NAME || true
-              $DOCKER_CMD rm $DEPLOY_CONTAINER_NAME || true
-            
-              if [ -n "$SERVING_PORT" ]; then
-                echo "Traffic continues on $SERVING_CONTAINER:$SERVING_PORT"
-              fi
+              echo "❌ Staging deployment failed. Keeping current active container."
+              $DOCKER_CMD stop $STAGING_CONTAINER_NAME || true
+              $DOCKER_CMD rm $STAGING_CONTAINER_NAME || true
               exit 1
             fi
-            
-            # STEP 4: Switch traffic to new deployment
-            echo ""
-            echo "STEP 4: Switching traffic to new deployment..."
-            if update_nginx_upstream $DEPLOY_PORT; then
-              echo "SUCCESS: Traffic switched to $DEPLOY_CONTAINER:$DEPLOY_PORT"
-            else
-              echo "FAILED: Could not switch traffic"
-              if [ -n "$SERVING_PORT" ]; then
-                echo "ABORT: Traffic remains on $SERVING_CONTAINER:$SERVING_PORT"
-              fi
-              exit 1
-            fi
-            
-            # STEP 5: Verify traffic flow
-            echo ""
-            echo "STEP 5: Verifying traffic flow..."
-            sleep 5
-            
-            VERIFICATION_FAILED=false
-            for i in {1..3}; do
-              if curl -fs -H "Host: dapi.healthmonitoring.com" http://localhost/actuator/health/liveness > /dev/null 2>&1; then
-                echo "Traffic verification successful ($i/3)"
-              else
-                echo "Traffic verification failed ($i/3)"
-                VERIFICATION_FAILED=true
-                break
-              fi
-              sleep 2
-            done
-            
-            if [ "$VERIFICATION_FAILED" = true ]; then
-              echo "FAILED: Traffic verification failed"
-              if [ -n "$SERVING_PORT" ]; then
-                echo "ROLLBACK: Switching back to $SERVING_CONTAINER:$SERVING_PORT"
-                update_nginx_upstream $SERVING_PORT
-              fi
-              exit 1
-            fi
-            
-            # STEP 6: Monitor under load
-            echo ""
-            echo "STEP 6: Monitoring new deployment..."
-            for i in {1..6}; do
-              if check_health $DEPLOY_PORT "$DEPLOY_CONTAINER container (monitoring $i/6)"; then
-                sleep 5
-              else
-                echo "FAILED: New deployment failed under monitoring"
-                if [ -n "$SERVING_PORT" ]; then
-                  echo "ROLLBACK: Switching back to $SERVING_CONTAINER:$SERVING_PORT"
-                  update_nginx_upstream $SERVING_PORT
-                fi
-                exit 1
-              fi
-            done
-            
-            # STEP 7: Stop old container ONLY if we had one serving before
-            if [ -n "$SERVING_PORT" ] && [ "$SERVING_CONTAINER" != "$DEPLOY_CONTAINER" ]; then
-              echo ""
-              echo "STEP 7: Stopping old serving container..."
-              echo "Allowing connection draining (30 seconds)..."
-              sleep 30
-            
-              if [ "$SERVING_CONTAINER" = "blue" ]; then
-                echo "Stopping old Blue container"
-                $DOCKER_CMD stop $BLUE_CONTAINER || true
-                OLD_STOPPED="Blue:${{ env.BLUE_HOST_PORT }}"
-              else
-                echo "Stopping old Green container"
-                $DOCKER_CMD stop $GREEN_CONTAINER || true
-                OLD_STOPPED="Green:${{ env.GREEN_HOST_PORT }}"
-              fi
-              echo "SUCCESS: Stopped $OLD_STOPPED"
-            fi
-            
-            # Final status
-            echo ""
-            echo "DEPLOYMENT COMPLETE!"
-            echo "Active: $DEPLOY_CONTAINER:$DEPLOY_PORT (serving all traffic)"
-            if [ -n "$OLD_STOPPED" ]; then
-              echo "Stopped: $OLD_STOPPED (resources freed)"
-            fi
-            echo "Resource usage: Single container"
-            
-            echo ""
-            echo "Running containers:"
-            $DOCKER_CMD ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | grep health-monitor || echo "No health-monitor containers found"
