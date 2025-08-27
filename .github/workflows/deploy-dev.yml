@@ -117,14 +117,16 @@ jobs:
               return 1
             }
             
-             # Function to reload nginx using sudo
+            # Function to reload nginx using PID signal (no sudo required)
             reload_nginx() {
-              echo "Reloading nginx using sudo..."
-              if sudo /opt/homebrew/bin/nginx -s reload; then
-                echo "SUCCESS: Nginx reloaded"
+              local nginx_pid=$(pgrep -f "nginx: master process" | head -1)
+              if [ -n "$nginx_pid" ]; then
+                echo "Reloading nginx using PID signal..."
+                kill -HUP $nginx_pid
+                sleep 2
                 return 0
               else
-                echo "ERROR: Failed to reload nginx"
+                echo "ERROR: Could not find nginx master process"
                 return 1
               fi
             }
