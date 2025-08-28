@@ -42,5 +42,5 @@ out/
 docker-compose.yml
 docker-compose-temp.yml
 
-# Ignore deploye-temp file
+# Ignore deploye-temp filegit commit -m "Remove deploy-dev-temp.yml from tracking"
 /.github/workflows/deploy-dev-temp.yml

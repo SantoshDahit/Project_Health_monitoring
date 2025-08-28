@@ -80,7 +80,7 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
-            echo "Starting Efficient Blue-Green Single-Container Deployment..."
+            echo "Starting Blue-Green Zero-Downtime Deployment..."
             
             BLUE_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-blue"
             GREEN_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-green"
@@ -143,7 +143,7 @@ jobs:
               
               # Create new upstream config
               cat > "$NGINX_UPSTREAM_FILE" << EOF
-             upstream "${{ env.PROJECT_NAME }}_backend {
+            upstream health-monitor-backend {
                 server localhost:$active_port max_fails=3 fail_timeout=10s;
             }
             EOF
@@ -175,8 +175,8 @@ jobs:
             }
             
             # Check current running containers
-            BLUE_RUNNING=$(docekr ps -q -f name=$BLUE_CONTAINER)
-            GREEN_RUNNING=$(docekr ps -q -f name=$GREEN_CONTAINER)
+            BLUE_RUNNING=$(docker ps -q -f name=$BLUE_CONTAINER)
+            GREEN_RUNNING=$(docker ps -q -f name=$GREEN_CONTAINER)
             CURRENT_NGINX_PORT=$(get_current_active_port)
             
             echo "Container status check:"
@@ -240,7 +240,7 @@ jobs:
             
             # Start new container
             if [ "$DEPLOY_CONTAINER" = "blue" ]; then
-              $DOCKER_CMD run -d --name $BLUE_CONTAINER \
+              docker run -d --name $BLUE_CONTAINER \
                 -p ${{ env.BLUE_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
                 -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
@@ -249,7 +249,7 @@ jobs:
                 --restart always \
                 $IMAGE_TAG
             else
-              $DOCKER_CMD run -d --name $GREEN_CONTAINER \
+              docker run -d --name $GREEN_CONTAINER \
                 -p ${{ env.GREEN_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
                 -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
