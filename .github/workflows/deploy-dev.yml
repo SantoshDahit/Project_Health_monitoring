@@ -17,6 +17,7 @@ env:
   HEALTH_CHECK_TIMEOUT: 60
   NGINX_DYNAMIC_CONFIG_DIR: /home/kayple/nginx-configs
   NGINX_UPSTREAM_CONFIG: /home/kayple/nginx-configs/health-monitor-backend.conf
+  DOMAIN: healthmonitoring.co.kr
 
 jobs:
   build:
@@ -87,13 +88,46 @@ jobs:
             NGINX_CONFIG_DIR="${{ env.NGINX_DYNAMIC_CONFIG_DIR }}"
             NGINX_UPSTREAM_FILE="${{ env.NGINX_UPSTREAM_CONFIG }}"
             
+            # Cleanup function for pre-traffic-switch failures only
+            cleanup_failed_deployment() {
+              local container_name=$1
+              local reason=$2
+              echo ""
+              echo "CLEANUP: Deployment failed - $reason"
+            
+              if [ -n "$container_name" ]; then
+                echo "CLEANUP: Stopping and removing failed container: $container_name"
+                docker stop "$container_name" 2>/dev/null || true
+                docker rm "$container_name" 2>/dev/null || true
+                echo "CLEANUP: Container $container_name removed"
+              fi
+            
+              echo "CLEANUP: Failed deployment cleaned up"
+            }
+            
+            # Rollback function for post-traffic-switch issues (preserve containers)
+            rollback_deployment() {
+              local reason=$1
+              echo ""
+              echo "ROLLBACK: $reason"
+              echo "NOTE: New container preserved for debugging - manual cleanup required"
+            }
+            
             # Create nginx config directory if it doesn't exist
             mkdir -p $NGINX_CONFIG_DIR
             
-            # Docker login and pull image
+            # Docker login and pull image with error handling
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
+            if [ $? -ne 0 ]; then
+              echo "ERROR: Docker login failed"
+              exit 1
+            fi
+            
             echo "Pulling image: $IMAGE_TAG"
-            docker pull $IMAGE_TAG
+            if ! docker pull $IMAGE_TAG; then
+              echo "ERROR: Failed to pull image $IMAGE_TAG"
+              exit 1
+            fi
             
             # Function to check container health
             check_health() {
@@ -146,6 +180,16 @@ jobs:
             }
             EOF
             
+              # Test nginx configuration before reloading
+              if ! sudo nginx -t; then
+                echo "ERROR: New nginx configuration is invalid"
+                # Restore backup
+                if [ -f "${NGINX_UPSTREAM_FILE}.backup" ]; then
+                  mv "${NGINX_UPSTREAM_FILE}.backup" "$NGINX_UPSTREAM_FILE"
+                fi
+                return 1
+              fi
+            
               # Reload nginx configuration
               if reload_nginx; then
                 echo "SUCCESS: Nginx switched to port $active_port"
@@ -160,6 +204,23 @@ jobs:
                   reload_nginx
                 fi
                 return 1
+              fi
+            }
+            
+            # Function to restore previous nginx state
+            restore_previous_state() {
+              local previous_port=$1
+              if [ -n "$previous_port" ] && [ -f "${NGINX_UPSTREAM_FILE}.backup" ]; then
+                echo "ROLLBACK: Restoring nginx to previous configuration (port: $previous_port)"
+                mv "${NGINX_UPSTREAM_FILE}.backup" "$NGINX_UPSTREAM_FILE"
+                if reload_nginx; then
+                  echo "ROLLBACK: Successfully restored to port $previous_port"
+                else
+                  echo "ROLLBACK: Failed to restore nginx configuration"
+                fi
+              elif [ -n "$previous_port" ]; then
+                echo "ROLLBACK: Switching back to port $previous_port"
+                update_nginx_upstream "$previous_port"
               fi
             }
             
@@ -257,8 +318,20 @@ jobs:
                 $IMAGE_TAG
             fi
             
+            # Check if container started successfully
+            if [ $? -ne 0 ]; then
+              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Container failed to start"
+              exit 1
+            fi
+            
             echo "Container started. Waiting for initialization..."
             sleep 15
+            
+            # Verify container is still running after initialization
+            if ! docker ps -q -f name=$DEPLOY_CONTAINER_NAME | grep -q .; then
+              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Container died during initialization"
+              exit 1
+            fi
             
             # STEP 2: Health check new deployment
             echo ""
@@ -266,11 +339,7 @@ jobs:
             if check_health $DEPLOY_PORT "$DEPLOY_CONTAINER container"; then
               echo "SUCCESS: New deployment is healthy!"
             else
-              echo "FAILED: New deployment failed health check"
-              echo "ABORT: Cleaning up failed deployment"
-              docker stop $DEPLOY_CONTAINER_NAME || true
-              docker rm $DEPLOY_CONTAINER_NAME || true
-            
+              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Health check failed"
               if [ -n "$SERVING_PORT" ]; then
                 echo "Traffic continues on $SERVING_CONTAINER:$SERVING_PORT"
               fi
@@ -283,9 +352,17 @@ jobs:
             if update_nginx_upstream $DEPLOY_PORT; then
               echo "SUCCESS: Traffic switched to $DEPLOY_CONTAINER:$DEPLOY_PORT"
             else
-              echo "FAILED: Could not switch traffic"
+              echo "FAILED: Could not switch traffic to new deployment"
+              echo "ABORT: Removing deployed container since traffic switch failed"
+            
+              # Inline cleanup for Step 3 failure
+              echo "CLEANUP: Stopping and removing failed container: $DEPLOY_CONTAINER_NAME"
+              docker stop "$DEPLOY_CONTAINER_NAME" 2>/dev/null || true
+              docker rm "$DEPLOY_CONTAINER_NAME" 2>/dev/null || true
+              echo "CLEANUP: Container $DEPLOY_CONTAINER_NAME removed"
+            
               if [ -n "$SERVING_PORT" ]; then
-                echo "ABORT: Traffic remains on $SERVING_CONTAINER:$SERVING_PORT"
+                echo "Traffic remains on $SERVING_CONTAINER:$SERVING_PORT"
               fi
               exit 1
             fi
@@ -297,7 +374,7 @@ jobs:
             
             VERIFICATION_FAILED=false
             for i in {1..3}; do
-              if curl -fs -H "Host: dapi.healthmonitoring.com" http://localhost/actuator/health/liveness > /dev/null 2>&1; then
+              if curl -fs -H "Host: ${{ env.DOMAIN }}" http://localhost/actuator/health/liveness > /dev/null 2>&1; then
                 echo "Traffic verification successful ($i/3)"
               else
                 echo "Traffic verification failed ($i/3)"
@@ -308,10 +385,9 @@ jobs:
             done
             
             if [ "$VERIFICATION_FAILED" = true ]; then
-              echo "FAILED: Traffic verification failed"
+              rollback_deployment "Traffic verification failed - rolling back to previous version"
               if [ -n "$SERVING_PORT" ]; then
-                echo "ROLLBACK: Switching back to $SERVING_CONTAINER:$SERVING_PORT"
-                update_nginx_upstream $SERVING_PORT
+                restore_previous_state "$SERVING_PORT"
               fi
               exit 1
             fi
@@ -323,10 +399,9 @@ jobs:
               if check_health $DEPLOY_PORT "$DEPLOY_CONTAINER container (monitoring $i/6)"; then
                 sleep 5
               else
-                echo "FAILED: New deployment failed under monitoring"
+                rollback_deployment "New deployment failed under load monitoring - rolling back to previous version"
                 if [ -n "$SERVING_PORT" ]; then
-                  echo "ROLLBACK: Switching back to $SERVING_CONTAINER:$SERVING_PORT"
-                  update_nginx_upstream $SERVING_PORT
+                  restore_previous_state "$SERVING_PORT"
                 fi
                 exit 1
               fi
@@ -365,6 +440,7 @@ jobs:
               echo "Stopped: $OLD_STOPPED (resources freed)"
             fi
             echo "Resource usage: Single container (50% resource savings)"
+            echo "Domain: ${{ env.DOMAIN }}"
             
             echo ""
             echo "Running containers:"
