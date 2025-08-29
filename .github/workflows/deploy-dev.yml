@@ -17,7 +17,7 @@ env:
   HEALTH_CHECK_TIMEOUT: 60
   NGINX_DYNAMIC_CONFIG_DIR: /home/kayple/nginx-configs
   NGINX_UPSTREAM_CONFIG: /home/kayple/nginx-configs/health-monitor-backend.conf
-  DOMAIN: healthmonitoring.co.kr
+  DOMAIN: http://121.131.81.35/
 
 jobs:
   build:
