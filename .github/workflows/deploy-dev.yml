@@ -12,11 +12,11 @@ env:
   APPLICATION_NAME: api
   DOCKER_HUB_USERNAME: kayplebdev
   CONTAINER_PORT: 10010
-  BLUE_HOST_PORT: 10010
-  GREEN_HOST_PORT: 10015
-  HEALTH_CHECK_TIMEOUT: 60
-  NGINX_DYNAMIC_CONFIG_DIR: /home/kayple/nginx-configs
-  NGINX_UPSTREAM_CONFIG: /home/kayple/nginx-configs/health-monitor-backend.conf
+  BLUE_HOST_PORT: 10010    # Main production port
+  GREEN_HOST_PORT: 10015   # Temporary staging port
+  HEALTH_CHECK_TIMEOUT: 60 # Health check timeout in seconds
+  NGINX_DYNAMIC_CONFIG_DIR: /Users/santsohdahit/nginx-configs
+  NGINX_UPSTREAM_CONFIG: /Users/santsohdahit/nginx-configs/backend.conf
 
 jobs:
   build:
@@ -71,15 +71,16 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - name: Blue-Green Zero-Downtime Deployment
+      - name: Efficient Blue-Green Single-Container Deployment
         uses: appleboy/ssh-action@master
         with:
-          host: ${{ secrets.DEV_PC_HOST }}
-          username: ${{ secrets.DEV_PC_USERNAME }}
-          password: ${{ secrets.DEV_PC_PASSWORD }}
-          port: ${{ secrets.DEV_PC_SSH_PORT }}
+          host: ${{ secrets.DEV_SANTOSH_PC_HOST }}
+          username: ${{ secrets.DEV_SANTOSH_PC_USERNAME }}
+          key: ${{ secrets.DEV_SANTOSH_PC_SSH_KEY }}
+          port: ${{ secrets.DEV_SANTOSH_PC_SSH_PORT }}
           script: |
-            echo "Starting Blue-Green Zero-Downtime Deployment..."
+            echo "Starting Efficient Blue-Green Single-Container Deployment..."
+            DOCKER_CMD="/usr/local/bin/docker"
             
             BLUE_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-blue"
             GREEN_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-green"
@@ -90,11 +91,9 @@ jobs:
             # Create nginx config directory if it doesn't exist
             mkdir -p $NGINX_CONFIG_DIR
             
-            # Docker login and pull image
-            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
+            # Pull new image
             echo "Pulling image: $IMAGE_TAG"
-            docker pull $IMAGE_TAG
-            
+            $DOCKER_CMD pull $IMAGE_TAG
             
             # Function to check container health
             check_health() {
@@ -118,10 +117,10 @@ jobs:
               return 1
             }
             
-            # Function to reload nginx
+             # Function to reload nginx using sudo
             reload_nginx() {
-              echo "Reloading nginx..."
-              if sudo systemctl reload nginx; then
+              echo "Reloading nginx using sudo..."
+              if sudo /opt/homebrew/bin/nginx -s reload; then
                 echo "SUCCESS: Nginx reloaded"
                 return 0
               else
@@ -130,7 +129,7 @@ jobs:
               fi
             }
             
-            # Function to update nginx upstream
+            # Function to update nginx upstream (no sudo required!)
             update_nginx_upstream() {
               local active_port=$1
               echo "Switching Nginx traffic to localhost:$active_port"
@@ -140,9 +139,9 @@ jobs:
                 cp "$NGINX_UPSTREAM_FILE" "${NGINX_UPSTREAM_FILE}.backup"
               fi
             
-              # Create new upstream config
+              # Create new upstream config in our writable directory
               cat > "$NGINX_UPSTREAM_FILE" << EOF
-            upstream health-monitor-backend {
+            upstream backend {
                 server localhost:$active_port max_fails=3 fail_timeout=10s;
             }
             EOF
@@ -174,8 +173,8 @@ jobs:
             }
             
             # Check current running containers
-            BLUE_RUNNING=$(docker ps -q -f name=$BLUE_CONTAINER)
-            GREEN_RUNNING=$(docker ps -q -f name=$GREEN_CONTAINER)
+            BLUE_RUNNING=$($DOCKER_CMD ps -q -f name=$BLUE_CONTAINER)
+            GREEN_RUNNING=$($DOCKER_CMD ps -q -f name=$GREEN_CONTAINER)
             CURRENT_NGINX_PORT=$(get_current_active_port)
             
             echo "Container status check:"
@@ -183,7 +182,7 @@ jobs:
             echo "Green running: $([ -n "$GREEN_RUNNING" ] && echo "YES" || echo "NO")"
             echo "Nginx points to port: $CURRENT_NGINX_PORT"
             
-            # Determine deployment strategy
+            # Determine deployment strategy based on current state
             if [ -n "$BLUE_RUNNING" ] && [ -z "$GREEN_RUNNING" ]; then
               # Blue is running, deploy to Green
               SERVING_CONTAINER="blue"
@@ -234,26 +233,26 @@ jobs:
             echo "STEP 1: Deploying new version to $DEPLOY_CONTAINER:$DEPLOY_PORT..."
             
             # Stop and remove target container if it exists
-            docker stop $DEPLOY_CONTAINER_NAME 2>/dev/null || true
-            docker rm $DEPLOY_CONTAINER_NAME 2>/dev/null || true
+            $DOCKER_CMD stop $DEPLOY_CONTAINER_NAME 2>/dev/null || true
+            $DOCKER_CMD rm $DEPLOY_CONTAINER_NAME 2>/dev/null || true
             
             # Start new container
             if [ "$DEPLOY_CONTAINER" = "blue" ]; then
-              docker run -d --name $BLUE_CONTAINER \
+              $DOCKER_CMD run -d --name $BLUE_CONTAINER \
                 -p ${{ env.BLUE_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
                 -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
                 -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
-                -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
+                -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
                 --restart always \
                 $IMAGE_TAG
             else
-              docker run -d --name $GREEN_CONTAINER \
+              $DOCKER_CMD run -d --name $GREEN_CONTAINER \
                 -p ${{ env.GREEN_HOST_PORT }}:${{ env.CONTAINER_PORT }} \
                 -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
                 -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
                 -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
-                -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
+                -v /Users/santsohdahit/kayple/logs/healthMonitoring/dev:/app/logs/dev \
                 --restart always \
                 $IMAGE_TAG
             fi
@@ -269,8 +268,8 @@ jobs:
             else
               echo "FAILED: New deployment failed health check"
               echo "ABORT: Cleaning up failed deployment"
-              docker stop $DEPLOY_CONTAINER_NAME || true
-              docker rm $DEPLOY_CONTAINER_NAME || true
+              $DOCKER_CMD stop $DEPLOY_CONTAINER_NAME || true
+              $DOCKER_CMD rm $DEPLOY_CONTAINER_NAME || true
             
               if [ -n "$SERVING_PORT" ]; then
                 echo "Traffic continues on $SERVING_CONTAINER:$SERVING_PORT"
@@ -291,14 +290,14 @@ jobs:
               exit 1
             fi
             
-            # STEP 4: Verify traffic flow
+            # STEP 4: Verify traffic flow through nginx
             echo ""
             echo "STEP 4: Verifying traffic flow..."
             sleep 5
             
             VERIFICATION_FAILED=false
             for i in {1..3}; do
-              if curl -fs -H "Host: api.healthmonitoring.co.kr" http://localhost/actuator/health/liveness > /dev/null 2>&1; then
+              if curl -fs -H "Host: dapi.healthmonitoring.com" http://localhost/actuator/health/liveness > /dev/null 2>&1; then
                 echo "Traffic verification successful ($i/3)"
               else
                 echo "Traffic verification failed ($i/3)"
@@ -342,21 +341,15 @@ jobs:
             
               if [ "$SERVING_CONTAINER" = "blue" ]; then
                 echo "Stopping old Blue container"
-                docker stop $BLUE_CONTAINER || true
+                $DOCKER_CMD stop $BLUE_CONTAINER || true
                 OLD_STOPPED="Blue:${{ env.BLUE_HOST_PORT }}"
               else
                 echo "Stopping old Green container"
-                docker stop $GREEN_CONTAINER || true
+                $DOCKER_CMD stop $GREEN_CONTAINER || true
                 OLD_STOPPED="Green:${{ env.GREEN_HOST_PORT }}"
               fi
               echo "SUCCESS: Stopped $OLD_STOPPED"
             fi
-            
-            # Cleanup old images
-            CURRENT_DATE=$(date +'%Y.%m.%d')
-            CURRENT_DATE_TAG_PATTERN="${{ env.PROFILE }}.$CURRENT_DATE"
-            docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
-            docker images --format "{{.Repository}}:{{.Tag}}" | grep "${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}\." | grep -v "$CURRENT_DATE_TAG_PATTERN" | xargs -r docker rmi || true
             
             # Final status report
             echo ""
@@ -366,11 +359,14 @@ jobs:
               echo "Stopped: $OLD_STOPPED (resources freed)"
             fi
             echo "Resource usage: Single container (50% resource savings)"
+            echo "Zero downtime: Achieved"
             
             echo ""
             echo "Running containers:"
-            docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | grep health-monitor || echo "No health-monitor containers found"
+            $DOCKER_CMD ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | grep health-monitor || echo "No health-monitor containers found"
             
             echo ""
             echo "Current upstream configuration:"
             cat "$NGINX_UPSTREAM_FILE" 2>/dev/null || echo "No upstream config found"
+            
+    
