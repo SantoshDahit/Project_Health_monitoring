@@ -151,26 +151,40 @@ jobs:
               return 1
             }
             
-            # Function to reload nginx
+            # Function to reload nginx with improved error handling
             reload_nginx() {
-              echo "Reloading nginx..."
-              if sudo nginx -s reload; then
-                echo "SUCCESS: Nginx reloaded"
-                return 0
+              echo "Testing nginx configuration..."
+              if sudo nginx -t 2>/dev/null; then
+                echo "Nginx configuration test passed"
+                echo "Reloading nginx..."
+                if sudo systemctl reload nginx 2>/dev/null; then
+                  echo "SUCCESS: Nginx reloaded"
+                  return 0
+                else
+                  echo "ERROR: Failed to reload nginx service"
+                  sudo systemctl status nginx --no-pager -l
+                  return 1
+                fi
               else
-                echo "ERROR: Failed to reload nginx"
+                echo "ERROR: Nginx configuration test failed"
+                echo "Nginx configuration errors:"
+                sudo nginx -t
                 return 1
               fi
             }
             
-            # Function to update nginx upstream
+            # Function to update nginx upstream with better validation
             update_nginx_upstream() {
               local active_port=$1
               echo "Switching Nginx traffic to localhost:$active_port"
             
+              # Ensure nginx config directory exists
+              mkdir -p "$(dirname "$NGINX_UPSTREAM_FILE")"
+            
               # Backup current config if it exists
               if [ -f "$NGINX_UPSTREAM_FILE" ]; then
                 cp "$NGINX_UPSTREAM_FILE" "${NGINX_UPSTREAM_FILE}.backup"
+                echo "Backed up existing upstream config"
               fi
             
               # Create new upstream config
@@ -180,12 +194,27 @@ jobs:
             }
             EOF
             
+              echo "Created new upstream config pointing to port $active_port"
+              echo "Upstream config content:"
+              cat "$NGINX_UPSTREAM_FILE"
+            
               # Test nginx configuration before reloading
-              if ! sudo nginx -t; then
+              echo "Testing nginx configuration with new upstream..."
+              if sudo nginx -t 2>&1; then
+                echo "Nginx configuration test passed"
+              else
                 echo "ERROR: New nginx configuration is invalid"
-                # Restore backup
+                echo "Nginx test output:"
+                sudo nginx -t
+            
+                # Restore backup if it exists
                 if [ -f "${NGINX_UPSTREAM_FILE}.backup" ]; then
+                  echo "Restoring backup configuration..."
                   mv "${NGINX_UPSTREAM_FILE}.backup" "$NGINX_UPSTREAM_FILE"
+                  echo "Backup restored"
+                else
+                  echo "No backup to restore, removing invalid config"
+                  rm -f "$NGINX_UPSTREAM_FILE"
                 fi
                 return 1
               fi
@@ -194,6 +223,17 @@ jobs:
               if reload_nginx; then
                 echo "SUCCESS: Nginx switched to port $active_port"
                 rm -f "${NGINX_UPSTREAM_FILE}.backup"
+            
+                # Verify the change took effect
+                echo "Verifying nginx is serving from new port..."
+                sleep 2
+                if curl -f -s -H "Host: ${{ env.DOMAIN }}" http://localhost/actuator/health/liveness > /dev/null; then
+                  echo "SUCCESS: Traffic is flowing through nginx to new deployment"
+                else
+                  echo "WARNING: Nginx reloaded but health check through nginx failed"
+                  echo "This might be normal if the application is still starting up"
+                fi
+            
                 return 0
               else
                 echo "ERROR: Nginx reload failed"
@@ -201,6 +241,7 @@ jobs:
                 if [ -f "${NGINX_UPSTREAM_FILE}.backup" ]; then
                   echo "Restoring previous upstream config..."
                   mv "${NGINX_UPSTREAM_FILE}.backup" "$NGINX_UPSTREAM_FILE"
+                  echo "Attempting to reload with previous config..."
                   reload_nginx
                 fi
                 return 1
