@@ -2,7 +2,8 @@ name: deploy-dev
 
 on:
   push:
-    branches: [dev]
+    branches:
+      - dev
   workflow_dispatch:
 
 env:
@@ -10,9 +11,9 @@ env:
   PROJECT_NAME: health-monitor
   APPLICATION_NAME: api
   DOCKER_HUB_USERNAME: kayplebdev
-  CONTAINER_PORT: 10010
-  BLUE_HOST_PORT: 10010
-  GREEN_HOST_PORT: 10015
+  CONTAINER_PORT: 10020
+  BLUE_HOST_PORT: 10020
+  GREEN_HOST_PORT: 10021
   HEALTH_CHECK_TIMEOUT: 60
   NGINX_UPSTREAM_CONFIG: /Users/santsohdahit/nginx-configs/backend.conf
   DOMAIN: api.health-monitoring.kayple.com
@@ -75,7 +76,7 @@ jobs:
               echo "ROLLBACK: $1"
               if [ -f "${UPSTREAM_FILE}.backup" ]; then
                 mv "${UPSTREAM_FILE}.backup" "$UPSTREAM_FILE"
-                sudo systemctl reload nginx
+                sudo /opt/homebrew/bin/nginx -s reload
                 echo "ROLLBACK: Restored to previous configuration"
               fi
             }
@@ -104,7 +105,7 @@ jobs:
             }
             EOF
             
-              sudo nginx -t && sudo systemctl reload nginx
+              sudo /opt/homebrew/bin/nginx -t && sudo /opt/homebrew/bin/nginx -s reload
             }
             
             # Verify traffic flow
@@ -205,7 +206,6 @@ jobs:
             echo "DEPLOYMENT COMPLETE!"
             echo "Active: $DEPLOY_CONTAINER_NAME on port $DEPLOY_PORT"
             docker ps --format "table {{.Names}}\t{{.Ports}}" | grep health-monitor
-
 
 #name: deploy-dev
 #
