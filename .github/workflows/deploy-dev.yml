@@ -112,7 +112,7 @@ jobs:
 
               cat > "$UPSTREAM_FILE" << EOF
             upstream health-monitor-backend {
-                server localhost:$port max_fails=3 fail_timeout=10s;
+                server api.health-monitoring.kayple.com:$port max_fails=3 fail_timeout=10s;
             }
             EOF
 
