@@ -170,9 +170,13 @@ jobs:
             CURRENT_PORT=$(get_current_port)
 
             echo "Current state:"
-            echo "Blue container: $([ -n "$BLUE_RUNNING" ] && echo "RUNNING" || echo "STOPPED")"
-            echo "Green container: $([ -n "$GREEN_RUNNING" ] && echo "RUNNING" || echo "STOPPED")"
-            echo "Nginx points to: port $CURRENT_PORT"
+            echo "Blue container (10010): $([ -n "$BLUE_RUNNING" ] && echo "RUNNING" || echo "STOPPED")"
+            echo "Green container (10011): $([ -n "$GREEN_RUNNING" ] && echo "RUNNING" || echo "STOPPED")"
+            echo "Nginx upstream points to: localhost:$CURRENT_PORT"
+            echo ""
+            echo "Port mapping strategy:"
+            echo "Blue:  External 10010 ↔ Internal 10010"
+            echo "Green: External 10011 ↔ Internal 10011"
 
             # Determine deployment strategy
             if [ -n "$BLUE_RUNNING" ] && [ -z "$GREEN_RUNNING" ]; then
