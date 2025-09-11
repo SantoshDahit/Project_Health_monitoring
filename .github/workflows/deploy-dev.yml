@@ -183,7 +183,6 @@ jobs:
               # Blue active -> Deploy to Green
               DEPLOY_CONTAINER=$GREEN_CONTAINER
               DEPLOY_PORT=${{ env.GREEN_HOST_PORT }}
-              CONTAINER_PORT=${{ env.GREEN_CONTAINER_PORT }}
               SERVING_PORT=${{ env.BLUE_HOST_PORT }}
               OLD_CONTAINER=$BLUE_CONTAINER
               echo "STRATEGY: Blue(10010) active -> Deploy Green(10011)"
@@ -191,7 +190,6 @@ jobs:
               # Green active -> Deploy to Blue
               DEPLOY_CONTAINER=$BLUE_CONTAINER
               DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
-              CONTAINER_PORT=${{ env.BLUE_CONTAINER_PORT }}
               SERVING_PORT=${{ env.GREEN_HOST_PORT }}
               OLD_CONTAINER=$GREEN_CONTAINER
               echo "STRATEGY: Green(10011) active -> Deploy Blue(10010)"
@@ -199,7 +197,6 @@ jobs:
               # First deployment or cleanup needed
               DEPLOY_CONTAINER=$BLUE_CONTAINER
               DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
-              CONTAINER_PORT=${{ env.BLUE_CONTAINER_PORT }}
               SERVING_PORT=""
               OLD_CONTAINER=""
               echo "STRATEGY: First deployment to Blue(10010)"
@@ -212,7 +209,7 @@ jobs:
             docker rm $DEPLOY_CONTAINER 2>/dev/null || true
 
             docker run -d --name $DEPLOY_CONTAINER \
-              -p $DEPLOY_PORT:$CONTAINER_PORT \
+              -p $DEPLOY_PORT:${{ env.CONTAINER_PORT }} \
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
               -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
