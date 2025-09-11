@@ -10,7 +10,6 @@ env:
   PROJECT_NAME: health-monitor
   APPLICATION_NAME: api
   DOCKER_HUB_USERNAME: kayplebdev
-  CONTAINER_PORT: 10010
   BLUE_HOST_PORT: 10010
   GREEN_HOST_PORT: 10011
   HEALTH_CHECK_TIMEOUT: 60
@@ -112,7 +111,7 @@ jobs:
 
               cat > "$UPSTREAM_FILE" << EOF
             upstream health-monitor-backend {
-                server api.health-monitoring.kayple.com:$port max_fails=3 fail_timeout=10s;
+                server localhost:$port max_fails=3 fail_timeout=10s;
             }
             EOF
 
@@ -209,7 +208,8 @@ jobs:
             docker rm $DEPLOY_CONTAINER 2>/dev/null || true
 
             docker run -d --name $DEPLOY_CONTAINER \
-              -p $DEPLOY_PORT:${{ env.CONTAINER_PORT }} \
+              -p $DEPLOY_PORT:$DEPLOY_PORT \
+              -e SERVER_PORT=$DEPLOY_PORT \
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
               -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
