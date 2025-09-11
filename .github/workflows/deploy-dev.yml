@@ -2,8 +2,7 @@ name: deploy-dev
 
 on:
   push:
-    branches:
-      - dev
+    branches: [dev]
   workflow_dispatch:
 
 env:
@@ -58,109 +57,154 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
+            echo "Starting Blue-Green Deployment..."
+            
             # Variables
             BLUE_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-blue"
             GREEN_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-green"
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
             UPSTREAM_FILE="${{ env.NGINX_UPSTREAM_CONFIG }}"
 
-            # Cleanup function
+            # Cleanup failed deployment
             cleanup_failed_deployment() {
               docker stop "$1" 2>/dev/null || true
               docker rm "$1" 2>/dev/null || true
-              echo "CLEANUP: Removed failed container $1 - $2"
+              echo "CLEANUP: Removed failed container $1"
             }
 
-            # Rollback function
+            # Rollback to previous configuration
             rollback_deployment() {
               echo "ROLLBACK: $1"
               if [ -f "${UPSTREAM_FILE}.backup" ]; then
                 mv "${UPSTREAM_FILE}.backup" "$UPSTREAM_FILE"
                 sudo systemctl reload nginx
-                echo "ROLLBACK: Restored to previous configuration"
+                echo "ROLLBACK: Restored previous nginx configuration"
               fi
             }
 
-            # Health check function
+            # Health check with timeout
             check_health() {
-              for i in $(seq 1 12); do
-                if curl -fs "http://localhost:$1/actuator/health/liveness" >/dev/null; then
-                  echo "SUCCESS: Container on port $1 is healthy"
+              local port=$1
+              local elapsed=0
+              echo "Health checking port $port..."
+            
+              while [ $elapsed -lt ${{ env.HEALTH_CHECK_TIMEOUT }} ]; do
+                if curl -fs "http://localhost:$port/actuator/health/liveness" >/dev/null 2>&1; then
+                  echo "SUCCESS: Port $port is healthy"
                   return 0
                 fi
-                echo "Waiting for health check... ($((i*5))s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
+                echo "Waiting... (${elapsed}s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
                 sleep 5
+                elapsed=$((elapsed + 5))
               done
-              echo "FAILED: Health check failed for port $1"
+            
+              echo "FAILED: Health check timeout on port $port"
               return 1
             }
 
-            # Update nginx upstream - simple and safe
+            # Update nginx upstream safely
             update_nginx_upstream() {
+              local port=$1
+              echo "Switching nginx to port $port..."
+            
               mkdir -p "$(dirname "$UPSTREAM_FILE")"
+              [ -f "$UPSTREAM_FILE" ] && cp "$UPSTREAM_FILE" "${UPSTREAM_FILE}.backup"
 
               cat > "$UPSTREAM_FILE" << EOF
             upstream health-monitor-backend {
-                server localhost:$1 max_fails=3 fail_timeout=10s;
+                server localhost:$port max_fails=3 fail_timeout=10s;
             }
             EOF
 
-              sudo nginx -t && sudo systemctl reload nginx
-            }
-
-            # Verify traffic flow
-            verify_traffic_flow() {
-              local success=0
-              for i in {1..3}; do
-                if curl -fs -H "Host: ${{ env.DOMAIN }}" "http://localhost/actuator/health/liveness" >/dev/null; then
-                  success=$((success + 1))
-                fi
-                sleep 2
-              done
-              [ $success -ge 2 ]
-            }
-
-            # Get current active port
-            get_current_port() {
-              if [ -f "$UPSTREAM_FILE" ]; then
-                grep "server localhost:" "$UPSTREAM_FILE" | sed 's/.*localhost:\([0-9]*\).*/\1/' 2>/dev/null || echo ""
+              if sudo nginx -t 2>/dev/null && sudo systemctl reload nginx 2>/dev/null; then
+                echo "SUCCESS: Nginx switched to port $port"
+                rm -f "${UPSTREAM_FILE}.backup"
+                return 0
+              else
+                echo "ERROR: Nginx configuration failed"
+                [ -f "${UPSTREAM_FILE}.backup" ] && mv "${UPSTREAM_FILE}.backup" "$UPSTREAM_FILE"
+                return 1
               fi
             }
 
-            # Docker login and pull
-            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
-            docker pull "$IMAGE_TAG" || exit 1
+            # Verify traffic flows through nginx
+            verify_traffic_flow() {
+              echo "Verifying traffic through nginx..."
+              local success=0
+            
+              for i in {1..3}; do
+                if curl -fs -H "Host: ${{ env.DOMAIN }}" "http://localhost/actuator/health/liveness" >/dev/null 2>&1; then
+                  success=$((success + 1))
+                  echo "Traffic test $i/3: SUCCESS"
+                else
+                  echo "Traffic test $i/3: FAILED"
+                fi
+                sleep 2
+              done
+            
+              if [ $success -ge 2 ]; then
+                echo "Traffic verification PASSED ($success/3)"
+                return 0
+              else
+                echo "Traffic verification FAILED ($success/3)"
+                return 1
+              fi
+            }
 
-            # Determine deployment strategy
+            # Get current nginx port
+            get_current_port() {
+              if [ -f "$UPSTREAM_FILE" ]; then
+                grep "server localhost:" "$UPSTREAM_FILE" | sed 's/.*localhost:\([0-9]*\).*/\1/' 2>/dev/null || echo ""
+              else
+                echo ""
+              fi
+            }
+
+            # Docker setup
+            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
+            docker pull "$IMAGE_TAG" || { echo "ERROR: Failed to pull image"; exit 1; }
+
+            # Check current state
             BLUE_RUNNING=$(docker ps -q -f name=$BLUE_CONTAINER)
             GREEN_RUNNING=$(docker ps -q -f name=$GREEN_CONTAINER)
             CURRENT_PORT=$(get_current_port)
 
+            echo "Current state:"
+            echo "Blue container: $([ -n "$BLUE_RUNNING" ] && echo "RUNNING" || echo "STOPPED")"
+            echo "Green container: $([ -n "$GREEN_RUNNING" ] && echo "RUNNING" || echo "STOPPED")"
+            echo "Nginx points to: port $CURRENT_PORT"
+
+            # Determine deployment strategy
             if [ -n "$BLUE_RUNNING" ] && [ -z "$GREEN_RUNNING" ]; then
-              DEPLOY_CONTAINER_NAME=$GREEN_CONTAINER
+              # Blue active -> Deploy to Green
+              DEPLOY_CONTAINER=$GREEN_CONTAINER
               DEPLOY_PORT=${{ env.GREEN_HOST_PORT }}
               SERVING_PORT=${{ env.BLUE_HOST_PORT }}
               OLD_CONTAINER=$BLUE_CONTAINER
+              echo "STRATEGY: Blue(10010) active -> Deploy Green(10011)"
             elif [ -z "$BLUE_RUNNING" ] && [ -n "$GREEN_RUNNING" ]; then
-              DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
+              # Green active -> Deploy to Blue
+              DEPLOY_CONTAINER=$BLUE_CONTAINER
               DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
               SERVING_PORT=${{ env.GREEN_HOST_PORT }}
               OLD_CONTAINER=$GREEN_CONTAINER
+              echo "STRATEGY: Green(10011) active -> Deploy Blue(10010)"
             else
-              # First deployment or both running
-              DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
+              # First deployment or cleanup needed
+              DEPLOY_CONTAINER=$BLUE_CONTAINER
               DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
               SERVING_PORT=""
               OLD_CONTAINER=""
+              echo "STRATEGY: First deployment to Blue(10010)"
             fi
 
-            echo "STRATEGY: Deploying to $DEPLOY_CONTAINER_NAME on port $DEPLOY_PORT"
-
             # STEP 1: Deploy new container
-            docker stop $DEPLOY_CONTAINER_NAME 2>/dev/null || true
-            docker rm $DEPLOY_CONTAINER_NAME 2>/dev/null || true
+            echo ""
+            echo "STEP 1: Deploying to $DEPLOY_CONTAINER on port $DEPLOY_PORT"
+            docker stop $DEPLOY_CONTAINER 2>/dev/null || true
+            docker rm $DEPLOY_CONTAINER 2>/dev/null || true
 
-            docker run -d --name $DEPLOY_CONTAINER_NAME \
+            docker run -d --name $DEPLOY_CONTAINER \
               -p $DEPLOY_PORT:${{ env.CONTAINER_PORT }} \
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
@@ -168,26 +212,33 @@ jobs:
               -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
               "$IMAGE_TAG" || {
-                cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Container failed to start"
+                cleanup_failed_deployment "$DEPLOY_CONTAINER" 
                 exit 1
               }
 
+            echo "Container started, waiting for initialization..."
             sleep 15
 
             # STEP 2: Health check
+            echo ""
+            echo "STEP 2: Health checking new deployment"
             if ! check_health $DEPLOY_PORT; then
-              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Health check failed"
+              cleanup_failed_deployment "$DEPLOY_CONTAINER"
               exit 1
             fi
 
-            # STEP 3: Switch traffic
+            # STEP 3: Switch nginx traffic
+            echo ""
+            echo "STEP 3: Switching nginx traffic"
             if ! update_nginx_upstream $DEPLOY_PORT; then
-              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Nginx configuration failed"
+              cleanup_failed_deployment "$DEPLOY_CONTAINER"
               exit 1
             fi
 
-            # STEP 4: Verify traffic
-            sleep 5
+            # STEP 4: Verify traffic flows
+            echo ""
+            echo "STEP 4: Verifying traffic flow"
+            sleep 3
             if ! verify_traffic_flow; then
               rollback_deployment "Traffic verification failed"
               exit 1
@@ -195,14 +246,22 @@ jobs:
 
             # STEP 5: Stop old container
             if [ -n "$OLD_CONTAINER" ]; then
-              echo "Stopping old container after 30s drain..."
+              echo ""
+              echo "STEP 5: Graceful shutdown of old container"
+              echo "Allowing 30s connection drain..."
               sleep 30
-              docker stop $OLD_CONTAINER || true
+              docker stop $OLD_CONTAINER 2>/dev/null || true
+              echo "Old container stopped"
             fi
 
             # Cleanup old images
-            docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
+            docker images -f "dangling=true" -q | xargs -r docker rmi -f 2>/dev/null || true
 
+            # Final status
+            echo ""
             echo "DEPLOYMENT COMPLETE!"
-            echo "Active: $DEPLOY_CONTAINER_NAME on port $DEPLOY_PORT"
-            docker ps --format "table {{.Names}}\t{{.Ports}}" | grep health-monitor
+            echo "Active container: $DEPLOY_CONTAINER (port $DEPLOY_PORT)"
+            echo "Nginx upstream: localhost:$DEPLOY_PORT"
+            echo ""
+            echo "Running containers:"
+            docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | grep health-monitor || echo "No health-monitor containers"
