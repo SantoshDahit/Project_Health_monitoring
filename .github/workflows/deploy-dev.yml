@@ -15,7 +15,7 @@ env:
   BLUE_HOST_PORT: 10010
   GREEN_HOST_PORT: 10011
   HEALTH_CHECK_TIMEOUT: 60
-  NGINX_UPSTREAM_CONFIG: /home/kayple/nginx-configs/health-monitor-backend.conf
+  NGINX_SITE_CONFIG: /etc/nginx/sites-available/api.health-monitoring.kayple.com
   DOMAIN: api.health-monitoring.kayple.com
 
 jobs:
@@ -64,7 +64,7 @@ jobs:
             BLUE_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-blue"
             GREEN_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-green"
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
-            UPSTREAM_FILE="${{ env.NGINX_UPSTREAM_CONFIG }}"
+            SITE_CONFIG="${{ env.NGINX_SITE_CONFIG }}"
 
             # Cleanup function
             cleanup_failed_deployment() {
@@ -76,10 +76,10 @@ jobs:
             # Rollback function
             rollback_deployment() {
               echo "ROLLBACK: $1"
-              if [ -f "${UPSTREAM_FILE}.backup" ]; then
-                mv "${UPSTREAM_FILE}.backup" "$UPSTREAM_FILE"
+              if [ -f "${SITE_CONFIG}.backup" ]; then
+                sudo cp "${SITE_CONFIG}.backup" "$SITE_CONFIG"
                 sudo systemctl reload nginx
-                echo "ROLLBACK: Restored to previous configuration"
+                echo "ROLLBACK: Restored to previous nginx configuration"
               fi
             }
 
@@ -97,35 +97,55 @@ jobs:
               return 1
             }
 
-            # Update nginx upstream - simple and safe
+            # Update nginx proxy_pass port - direct and simple
             update_nginx_upstream() {
-              mkdir -p "$(dirname "$UPSTREAM_FILE")"
-
-              cat > "$UPSTREAM_FILE" << EOF
-            upstream health-monitor-backend {
-                server localhost:$1 max_fails=3 fail_timeout=10s;
+              local port=$1
+            
+              # Backup current config
+              sudo cp "$SITE_CONFIG" "${SITE_CONFIG}.backup"
+            
+              # Update the proxy_pass port using sed
+              sudo sed -i "s|proxy_pass http://127.0.0.1:[0-9]*;|proxy_pass http://127.0.0.1:$port;|g" "$SITE_CONFIG"
+            
+              # Test and reload nginx
+              if sudo nginx -t; then
+                sudo systemctl reload nginx
+                echo "SUCCESS: Nginx updated to use port $port"
+                return 0
+              else
+                echo "ERROR: Nginx configuration test failed"
+                sudo cp "${SITE_CONFIG}.backup" "$SITE_CONFIG"
+                return 1
+              fi
             }
-            EOF
 
-              sudo nginx -t && sudo systemctl reload nginx
-            }
-
-            # Verify traffic flow
+            # Verify traffic flow through nginx
             verify_traffic_flow() {
               local success=0
-              for i in {1..3}; do
-                if curl -fs -H "Host: ${{ env.DOMAIN }}" "http://localhost/actuator/health/liveness" >/dev/null; then
+              echo "Verifying traffic flow through nginx..."
+              for i in {1..5}; do
+                if curl -fs -H "Host: ${{ env.DOMAIN }}" "https://${{ env.DOMAIN }}/actuator/health/liveness" >/dev/null 2>&1; then
                   success=$((success + 1))
+                  echo "Traffic check $i/5: SUCCESS"
+                else
+                  echo "Traffic check $i/5: FAILED"
                 fi
                 sleep 2
               done
-              [ $success -ge 2 ]
+            
+              if [ $success -ge 3 ]; then
+                echo "SUCCESS: Traffic verification passed ($success/5 checks)"
+                return 0
+              else
+                echo "FAILED: Traffic verification failed ($success/5 checks)"
+                return 1
+              fi
             }
 
-            # Get current active port
+            # Get current active port from nginx config
             get_current_port() {
-              if [ -f "$UPSTREAM_FILE" ]; then
-                grep "server localhost:" "$UPSTREAM_FILE" | sed 's/.*localhost:\([0-9]*\).*/\1/' 2>/dev/null || echo ""
+              if [ -f "$SITE_CONFIG" ]; then
+                grep "proxy_pass http://127.0.0.1:" "$SITE_CONFIG" | sed 's/.*127.0.0.1:\([0-9]*\).*/\1/' 2>/dev/null || echo ""
               fi
             }
 
@@ -137,28 +157,36 @@ jobs:
             BLUE_RUNNING=$(docker ps -q -f name=$BLUE_CONTAINER)
             GREEN_RUNNING=$(docker ps -q -f name=$GREEN_CONTAINER)
             CURRENT_PORT=$(get_current_port)
+            
+            echo "Current nginx port: $CURRENT_PORT"
+            echo "Blue container running: $([ -n "$BLUE_RUNNING" ] && echo "YES" || echo "NO")"
+            echo "Green container running: $([ -n "$GREEN_RUNNING" ] && echo "YES" || echo "NO")"
 
             if [ -n "$BLUE_RUNNING" ] && [ -z "$GREEN_RUNNING" ]; then
+              # Blue is running, deploy to Green
               DEPLOY_CONTAINER_NAME=$GREEN_CONTAINER
               DEPLOY_PORT=${{ env.GREEN_HOST_PORT }}
-              SERVING_PORT=${{ env.BLUE_HOST_PORT }}
               OLD_CONTAINER=$BLUE_CONTAINER
+              echo "STRATEGY: Blue->Green deployment (Blue currently active)"
             elif [ -z "$BLUE_RUNNING" ] && [ -n "$GREEN_RUNNING" ]; then
+              # Green is running, deploy to Blue
               DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
               DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
-              SERVING_PORT=${{ env.GREEN_HOST_PORT }}
               OLD_CONTAINER=$GREEN_CONTAINER
+              echo "STRATEGY: Green->Blue deployment (Green currently active)"
             else
-              # First deployment or both running
+              # First deployment or both containers running - default to Blue
               DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
               DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
-              SERVING_PORT=""
               OLD_CONTAINER=""
+              [ -n "$GREEN_RUNNING" ] && OLD_CONTAINER=$GREEN_CONTAINER
+              echo "STRATEGY: Initial or cleanup deployment to Blue"
             fi
 
-            echo "STRATEGY: Deploying to $DEPLOY_CONTAINER_NAME on port $DEPLOY_PORT"
+            echo "DEPLOYING: $DEPLOY_CONTAINER_NAME on port $DEPLOY_PORT"
 
             # STEP 1: Deploy new container
+            echo "STEP 1: Deploying new container..."
             docker stop $DEPLOY_CONTAINER_NAME 2>/dev/null || true
             docker rm $DEPLOY_CONTAINER_NAME 2>/dev/null || true
 
@@ -174,37 +202,53 @@ jobs:
                 exit 1
               }
 
+            echo "Container started, waiting 15 seconds for initialization..."
             sleep 15
 
             # STEP 2: Health check
+            echo "STEP 2: Performing health check..."
             if ! check_health $DEPLOY_PORT; then
               cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Health check failed"
               exit 1
             fi
 
             # STEP 3: Switch traffic
+            echo "STEP 3: Switching nginx traffic to port $DEPLOY_PORT..."
             if ! update_nginx_upstream $DEPLOY_PORT; then
-              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Nginx configuration failed"
+              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Nginx configuration update failed"
               exit 1
             fi
 
-            # STEP 4: Verify traffic
+            # STEP 4: Verify traffic flow
+            echo "STEP 4: Verifying traffic flow..."
             sleep 5
             if ! verify_traffic_flow; then
               rollback_deployment "Traffic verification failed"
+              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Traffic verification failed"
               exit 1
             fi
 
-            # STEP 5: Stop old container
+            # STEP 5: Stop old container after successful deployment
             if [ -n "$OLD_CONTAINER" ]; then
-              echo "Stopping old container after 30s drain..."
+              echo "STEP 5: Graceful shutdown of old container..."
+              echo "Waiting 30 seconds for connection draining..."
               sleep 30
               docker stop $OLD_CONTAINER || true
+              echo "Stopped old container: $OLD_CONTAINER"
             fi
 
-            # Cleanup old images
+            # STEP 6: Cleanup
+            echo "STEP 6: Cleaning up old images..."
             docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
 
-            echo "DEPLOYMENT COMPLETE!"
-            echo "Active: $DEPLOY_CONTAINER_NAME on port $DEPLOY_PORT"
-            docker ps --format "table {{.Names}}\t{{.Ports}}" | grep health-monitor
+            echo "========================================="
+            echo "🎉 DEPLOYMENT COMPLETE!"
+            echo "========================================="
+            echo "✅ Active container: $DEPLOY_CONTAINER_NAME"
+            echo "✅ Nginx routing to: 127.0.0.1:$DEPLOY_PORT"
+            echo "✅ Health check: PASSED"
+            echo "✅ Traffic verification: PASSED"
+            echo "========================================="
+            
+            echo "Current running containers:"
+            docker ps --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}" | grep health-monitor || echo "No health-monitor containers found"
