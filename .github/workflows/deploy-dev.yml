@@ -43,8 +43,12 @@ jobs:
 
       - name: Set image tags
         run: |
+          # Create date tag in YYYY.MM.DD format
           DATE_TAG=$(date +'%Y.%m.%d')
+          
+          # Combine environment, date, and build number
           DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG.${{ github.run_number }}"
+          
           echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
           echo "Building Docker image with tag: $DATED_TAG"
           docker build -t $DATED_TAG .
@@ -108,14 +112,14 @@ jobs:
               exit 1
             fi
             
-            # Get current running containers
+            # Start Blue-Green deployment logic
             CURRENT_CONTAINER=$(docker ps --filter "name=${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}" --format "{{.Names}}" | head -1)
 
             if [[ -n "$CURRENT_CONTAINER" ]]; then
               CURRENT_PORT=$(docker port $CURRENT_CONTAINER | grep "$CONTAINER_PORT/tcp" | cut -d':' -f2)
               echo "Current container [$CURRENT_CONTAINER] using port: $CURRENT_PORT"
             
-              # 사용하지 않는 포트 선택 (Blue-Green 전환)
+              # Select unused port for Blue-Green switch
               if [[ "$CURRENT_PORT" == "$BLUE_PORT" ]]; then
                 NEW_PORT=$GREEN_PORT
                 COLOR="GREEN"
@@ -126,19 +130,19 @@ jobs:
                 echo "Switching from GREEN($GREEN_PORT) to BLUE($BLUE_PORT)"
               fi
             else
-              # 첫 번째 배포인 경우 BLUE 포트 사용
+              # First deployment - use BLUE port
               NEW_PORT=$BLUE_PORT
               COLOR="BLUE"
               echo "First deployment, using BLUE($BLUE_PORT)"
             fi
             
-            # 새 컨테이너 실행 (기존 컨테이너는 유지)
+            # Run new container (keep existing container running)
             NEW_CONTAINER_NAME="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-$COLOR"
             
             # STEP 1: Deploy new container
             echo "STEP 1: Deploying new $COLOR container..."
             
-            # 기존 같은 색상의 컨테이너가 있으면 제거 (컨테이너 이름 충돌 방지)
+            # Remove existing container with same color to prevent name conflicts
             echo "New container will use $COLOR port: $NEW_PORT"
             docker stop $NEW_CONTAINER_NAME 2>/dev/null || true
             docker rm $NEW_CONTAINER_NAME 2>/dev/null || true
@@ -165,46 +169,47 @@ jobs:
             # STEP 2: Health check
             echo "STEP 2: Performing health check for $COLOR container..."
             HEALTH_CHECK_URL="http://localhost:$NEW_PORT/actuator/health/liveness"
-            MAX_ATTEMPTS=30
+            MAX_ATTEMPTS=10 # Reduced since your app starts fast
             ATTEMPT=0
             HEALTH_SUCCESS=false
 
-            while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+            while [ $ATTEMPT -lt $MAX_ATTEMPTS ] && [ "$HEALTH_SUCCESS" != "true" ]; do
               ATTEMPT=$((ATTEMPT + 1))
               echo "Health check attempt $ATTEMPT/$MAX_ATTEMPTS..."
             
-              # Try each health check URL until one works
-              for HEALTH_URL in "${HEALTH_URLS[@]}"; do
-                if curl -f -s "$HEALTH_URL" > /dev/null 2>&1; then
-                  echo "SUCCESS: Health check passed using $HEALTH_URL! $COLOR container is ready."
-                  HEALTH_SUCCESS=true
-                  break 2  # Break out of both loops
-                fi
-              done
+              # Test the health endpoint
+              RESPONSE=$(curl -f -s "$HEALTH_CHECK_URL" 2>/dev/null)
+              CURL_EXIT_CODE=$?
             
-              # 컨테이너가 실제로 실행 중인지 확인
+              if [ $CURL_EXIT_CODE -eq 0 ] && [[ "$RESPONSE" == *"UP"* ]]; then
+                echo "SUCCESS: Health check passed! Response: $RESPONSE"
+                HEALTH_SUCCESS=true
+                break
+              else
+                echo "Health check failed. Curl exit code: $CURL_EXIT_CODE"
+                if [ -n "$RESPONSE" ]; then
+                  echo "Response: $RESPONSE"
+                fi
+              fi
+            
+              # Check if container is still running
               if ! docker ps -q --filter "name=$NEW_CONTAINER_NAME" | grep -q .; then
                 echo "ERROR: $COLOR container stopped unexpectedly!"
                 docker logs $NEW_CONTAINER_NAME --tail 20
                 exit 1
               fi
             
-              # Show last few log lines every 5 attempts for debugging
-              if [ $((ATTEMPT % 5)) -eq 0 ]; then
+              # Show logs every 3 attempts for debugging
+              if [ $((ATTEMPT % 3)) -eq 0 ]; then
                 echo "Container logs (last 5 lines):"
                 docker logs $NEW_CONTAINER_NAME --tail 5
-                echo "Testing health endpoints..."
-                for HEALTH_URL in "${HEALTH_URLS[@]}"; do
-                  echo "Testing: $HEALTH_URL"
-                  curl -v "$HEALTH_URL" 2>&1 | head -3 || true
-                done
               fi
             
               echo "Waiting 10 seconds before next health check..."
               sleep 10
             done
 
-            # Health check 실패 시 롤백
+            # Health check failure - rollback
             if [ "$HEALTH_SUCCESS" != "true" ]; then
               echo "ERROR: Health check failed after $MAX_ATTEMPTS attempts!"
               echo "Full container logs:"
@@ -220,18 +225,18 @@ jobs:
             
             NGINX_BACKUP="/etc/nginx/sites-available/api.health-monitoring.kayple.com.backup.$(date +%s)"
             
-            # 기존 설정 백업
+            # Backup existing configuration
             sudo cp $SITE_CONFIG $NGINX_BACKUP
             echo "Nginx configuration backed up to: $NGINX_BACKUP"
             
-            # 새로운 upstream 포트로 설정 업데이트
+            # Update to new upstream port
             sudo sed -i "s/proxy_pass http:\/\/127\.0\.0\.1:[0-9]*;/proxy_pass http:\/\/127.0.0.1:$NEW_PORT;/g" $SITE_CONFIG
             
-            # Nginx 설정 문법 검사
+            # Nginx configuration syntax check
             if sudo nginx -t; then
               echo "SUCCESS: Nginx configuration syntax is valid"
             
-              # Nginx 설정 리로드 (무중단)
+              # Reload Nginx configuration (zero downtime)
               if sudo nginx -s reload; then
                 echo "SUCCESS: Nginx configuration reloaded successfully"
                 echo "Traffic is now routing to $COLOR container on port $NEW_PORT"
@@ -253,7 +258,7 @@ jobs:
             echo "STEP 4: Verifying traffic flow..."
             sleep 5
             
-            # HTTPS endpoint를 통해 새 컨테이너 응답 확인
+            # Test new container response through HTTPS endpoint
             TRAFFIC_SUCCESS=0
             for i in {1..5}; do
               if curl -f -s -k "https://${{ env.DOMAIN }}/actuator/health/liveness" > /dev/null 2>&1; then
@@ -281,7 +286,7 @@ jobs:
             if [[ -n "$CURRENT_CONTAINER" ]]; then
               echo "STEP 5: Graceful shutdown of old container..."
             
-              # 잠시 대기 후 기존 컨테이너 중지
+              # Wait for connection draining before stopping old container
               echo "Waiting 30 seconds for connection draining..."
               sleep 30
               docker stop $CURRENT_CONTAINER || true
