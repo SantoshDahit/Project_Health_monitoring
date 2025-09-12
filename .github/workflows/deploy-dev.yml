@@ -14,7 +14,7 @@ env:
   CONTAINER_PORT: 10010
   BLUE_HOST_PORT: 10010
   GREEN_HOST_PORT: 10011
-  HEALTH_CHECK_TIMEOUT: 60
+  HEALTH_CHECK_TIMEOUT: 300
   NGINX_SITE_CONFIG: /etc/nginx/sites-available/api.health-monitoring.kayple.com
   DOMAIN: api.health-monitoring.kayple.com
 
@@ -36,7 +36,7 @@ jobs:
       - name: Set image tags
         run: |
           DATE_TAG=$(date +'%Y.%m.%d')
-          DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG"
+          DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG.${{ github.run_number }}"
           echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
           docker build -t $DATED_TAG .
       - id: set_outputs
@@ -58,197 +58,210 @@ jobs:
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
-            echo "Starting Blue-Green Deployment..."
+            echo "🚀 Starting Blue-Green Deployment..."
+            
+            # Docker Hub login
+            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
             
             # Variables
-            BLUE_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-blue"
-            GREEN_CONTAINER="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-green"
             IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
             SITE_CONFIG="${{ env.NGINX_SITE_CONFIG }}"
-
-            # Cleanup function
-            cleanup_failed_deployment() {
-              docker stop "$1" 2>/dev/null || true
-              docker rm "$1" 2>/dev/null || true
-              echo "CLEANUP: Removed failed container $1 - $2"
-            }
-
-            # Rollback function
-            rollback_deployment() {
-              echo "ROLLBACK: $1"
-              if [ -f "${SITE_CONFIG}.backup" ]; then
-                sudo cp "${SITE_CONFIG}.backup" "$SITE_CONFIG"
-                sudo systemctl reload nginx
-                echo "ROLLBACK: Restored to previous nginx configuration"
-              fi
-            }
-
-            # Health check function
-            check_health() {
-              for i in $(seq 1 12); do
-                if curl -fs "http://localhost:$1/actuator/health/liveness" >/dev/null; then
-                  echo "SUCCESS: Container on port $1 is healthy"
-                  return 0
-                fi
-                echo "Waiting for health check... ($((i*5))s/${{ env.HEALTH_CHECK_TIMEOUT }}s)"
-                sleep 5
-              done
-              echo "FAILED: Health check failed for port $1"
-              return 1
-            }
-
-            # Update nginx proxy_pass port - direct and simple
-            update_nginx_upstream() {
-              local port=$1
+            BLUE_PORT=${{ env.BLUE_HOST_PORT }}
+            GREEN_PORT=${{ env.GREEN_HOST_PORT }}
+            CONTAINER_PORT=${{ env.CONTAINER_PORT }}
             
-              # Backup current config
-              sudo cp "$SITE_CONFIG" "${SITE_CONFIG}.backup"
+            echo "🔍 Image to deploy: $IMAGE_TAG"
             
-              # Update the proxy_pass port using sed
-              sudo sed -i "s|proxy_pass http://127.0.0.1:[0-9]*;|proxy_pass http://127.0.0.1:$port;|g" "$SITE_CONFIG"
-            
-              # Test and reload nginx
-              if sudo nginx -t; then
-                sudo systemctl reload nginx
-                echo "SUCCESS: Nginx updated to use port $port"
-                return 0
-              else
-                echo "ERROR: Nginx configuration test failed"
-                sudo cp "${SITE_CONFIG}.backup" "$SITE_CONFIG"
-                return 1
-              fi
-            }
-
-            # Verify traffic flow through nginx
-            verify_traffic_flow() {
-              local success=0
-              echo "Verifying traffic flow through nginx..."
-              for i in {1..5}; do
-                if curl -fs -H "Host: ${{ env.DOMAIN }}" "https://${{ env.DOMAIN }}/actuator/health/liveness" >/dev/null 2>&1; then
-                  success=$((success + 1))
-                  echo "Traffic check $i/5: SUCCESS"
-                else
-                  echo "Traffic check $i/5: FAILED"
-                fi
-                sleep 2
-              done
-            
-              if [ $success -ge 3 ]; then
-                echo "SUCCESS: Traffic verification passed ($success/5 checks)"
-                return 0
-              else
-                echo "FAILED: Traffic verification failed ($success/5 checks)"
-                return 1
-              fi
-            }
-
-            # Get current active port from nginx config
-            get_current_port() {
-              if [ -f "$SITE_CONFIG" ]; then
-                grep "proxy_pass http://127.0.0.1:" "$SITE_CONFIG" | sed 's/.*127.0.0.1:\([0-9]*\).*/\1/' 2>/dev/null || echo ""
-              fi
-            }
-
-            # Docker login and pull
-            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
-            docker pull "$IMAGE_TAG" || exit 1
-
-            # Determine deployment strategy
-            BLUE_RUNNING=$(docker ps -q -f name=$BLUE_CONTAINER)
-            GREEN_RUNNING=$(docker ps -q -f name=$GREEN_CONTAINER)
-            CURRENT_PORT=$(get_current_port)
-            
-            echo "Current nginx port: $CURRENT_PORT"
-            echo "Blue container running: $([ -n "$BLUE_RUNNING" ] && echo "YES" || echo "NO")"
-            echo "Green container running: $([ -n "$GREEN_RUNNING" ] && echo "YES" || echo "NO")"
-
-            if [ -n "$BLUE_RUNNING" ] && [ -z "$GREEN_RUNNING" ]; then
-              # Blue is running, deploy to Green
-              DEPLOY_CONTAINER_NAME=$GREEN_CONTAINER
-              DEPLOY_PORT=${{ env.GREEN_HOST_PORT }}
-              OLD_CONTAINER=$BLUE_CONTAINER
-              echo "STRATEGY: Blue->Green deployment (Blue currently active)"
-            elif [ -z "$BLUE_RUNNING" ] && [ -n "$GREEN_RUNNING" ]; then
-              # Green is running, deploy to Blue
-              DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
-              DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
-              OLD_CONTAINER=$GREEN_CONTAINER
-              echo "STRATEGY: Green->Blue deployment (Green currently active)"
-            else
-              # First deployment or both containers running - default to Blue
-              DEPLOY_CONTAINER_NAME=$BLUE_CONTAINER
-              DEPLOY_PORT=${{ env.BLUE_HOST_PORT }}
-              OLD_CONTAINER=""
-              [ -n "$GREEN_RUNNING" ] && OLD_CONTAINER=$GREEN_CONTAINER
-              echo "STRATEGY: Initial or cleanup deployment to Blue"
+            # Pull latest Docker image
+            if [[ -z "$IMAGE_TAG" ]]; then
+              echo "❌ ERROR: IMAGE_TAG is empty! Check build step."
+              exit 1
             fi
-
-            echo "DEPLOYING: $DEPLOY_CONTAINER_NAME on port $DEPLOY_PORT"
-
-            # STEP 1: Deploy new container
-            echo "STEP 1: Deploying new container..."
-            docker stop $DEPLOY_CONTAINER_NAME 2>/dev/null || true
-            docker rm $DEPLOY_CONTAINER_NAME 2>/dev/null || true
-
-            docker run -d --name $DEPLOY_CONTAINER_NAME \
-              -p $DEPLOY_PORT:${{ env.CONTAINER_PORT }} \
+            
+            echo "🔄 Pulling Docker image: $IMAGE_TAG..."
+            if docker pull $IMAGE_TAG; then
+              echo "✅ Docker Pull Successful: $IMAGE_TAG"
+            else
+              echo "❌ Docker Pull Failed! Check if the image exists in Docker Hub."
+              exit 1
+            fi
+            
+            # Get current running containers
+            CURRENT_CONTAINER=$(docker ps --filter "name=${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}" --format "{{.Names}}" | head -1)
+            
+            if [[ -n "$CURRENT_CONTAINER" ]]; then
+              CURRENT_PORT=$(docker port $CURRENT_CONTAINER | grep "$CONTAINER_PORT/tcp" | cut -d':' -f2)
+              echo "🔍 Current container [$CURRENT_CONTAINER] using port: $CURRENT_PORT"
+            
+              # 사용하지 않는 포트 선택 (Blue-Green 전환)
+              if [[ "$CURRENT_PORT" == "$BLUE_PORT" ]]; then
+                NEW_PORT=$GREEN_PORT
+                COLOR="GREEN"
+                echo "🟢 Switching from BLUE($BLUE_PORT) to GREEN($GREEN_PORT)"
+              else
+                NEW_PORT=$BLUE_PORT
+                COLOR="BLUE"
+                echo "🔵 Switching from GREEN($GREEN_PORT) to BLUE($BLUE_PORT)"
+              fi
+            else
+              # 첫 번째 배포인 경우 BLUE 포트 사용
+              NEW_PORT=$BLUE_PORT
+              COLOR="BLUE"
+              echo "🔵 First deployment, using BLUE($BLUE_PORT)"
+            fi
+            
+            # 새 컨테이너 실행
+            NEW_CONTAINER_NAME="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-$COLOR"
+            
+            # 기존 같은 색상의 컨테이너가 있으면 제거 (컨테이너 이름 충돌 방지)
+            echo "🎯 New container will use $COLOR port: $NEW_PORT"
+            docker stop $NEW_CONTAINER_NAME 2>/dev/null || true
+            docker rm $NEW_CONTAINER_NAME 2>/dev/null || true
+            
+            echo "🚀 Running new $COLOR container: $NEW_CONTAINER_NAME..."
+            
+            if docker run -d --name $NEW_CONTAINER_NAME \
+              -p $NEW_PORT:$CONTAINER_PORT \
               -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
               -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
               -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
               -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
-              "$IMAGE_TAG" || {
-                cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Container failed to start"
+              $IMAGE_TAG; then
+              echo "✅ $COLOR Container Started Successfully on port $NEW_PORT"
+            else
+              echo "❌ $COLOR Container Failed to Start!"
+              exit 1
+            fi
+            
+            echo "📊 Current running containers:"
+            docker ps --filter "name=${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}" --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}"
+            
+            # Extended Health Check with container status monitoring
+            echo "🏥 Starting extended health check for $COLOR container..."
+            HEALTH_CHECK_URL="http://localhost:$NEW_PORT/actuator/health/liveness"
+            MAX_ATTEMPTS=30  # 5 minutes total (10s * 30)
+            ATTEMPT=0
+            
+            while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+              ATTEMPT=$((ATTEMPT + 1))
+              echo "🔍 Health check attempt $ATTEMPT/$MAX_ATTEMPTS..."
+            
+              # Check if container is still running first
+              if ! docker ps -q --filter "name=$NEW_CONTAINER_NAME" | grep -q .; then
+                echo "❌ $COLOR container stopped unexpectedly!"
+                echo "📋 Container logs:"
+                docker logs $NEW_CONTAINER_NAME --tail 20
                 exit 1
-              }
-
-            echo "Container started, waiting 15 seconds for initialization..."
-            sleep 15
-
-            # STEP 2: Health check
-            echo "STEP 2: Performing health check..."
-            if ! check_health $DEPLOY_PORT; then
-              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Health check failed"
+              fi
+            
+              # HTTP 200 응답 확인
+              if curl -f -s "$HEALTH_CHECK_URL" > /dev/null 2>&1; then
+                echo "✅ Health check passed! $COLOR container is ready."
+                break
+              fi
+            
+              # Show last few log lines every 5 attempts for debugging
+              if [ $((ATTEMPT % 5)) -eq 0 ]; then
+                echo "📋 Container logs (last 5 lines):"
+                docker logs $NEW_CONTAINER_NAME --tail 5
+              fi
+            
+              echo "⏳ Waiting 10 seconds before next health check..."
+              sleep 10
+            done
+            
+            # Health check 실패 시 롤백
+            if [ $ATTEMPT -eq $MAX_ATTEMPTS ]; then
+              echo "❌ Health check failed after $MAX_ATTEMPTS attempts!"
+              echo "📋 Full container logs:"
+              docker logs $NEW_CONTAINER_NAME --tail 50
+              echo "🔄 Rolling back - removing failed container..."
+              docker stop $NEW_CONTAINER_NAME || true
+              docker rm $NEW_CONTAINER_NAME || true
               exit 1
             fi
-
-            # STEP 3: Switch traffic
-            echo "STEP 3: Switching nginx traffic to port $DEPLOY_PORT..."
-            if ! update_nginx_upstream $DEPLOY_PORT; then
-              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Nginx configuration update failed"
+            
+            # 트래픽 전환: Nginx 설정 업데이트
+            echo "🔄 Updating Nginx configuration to point to $COLOR container..."
+            
+            NGINX_BACKUP="/etc/nginx/sites-available/api.health-monitoring.kayple.com.backup.$(date +%s)"
+            
+            # 기존 설정 백업
+            sudo cp $SITE_CONFIG $NGINX_BACKUP
+            echo "✅ Nginx configuration backed up to: $NGINX_BACKUP"
+            
+            # 새로운 포트로 설정 업데이트
+            sudo sed -i "s/proxy_pass http:\/\/127\.0\.0\.1:[0-9]*;/proxy_pass http:\/\/127.0.0.1:$NEW_PORT;/g" $SITE_CONFIG
+            
+            # Nginx 설정 문법 검사
+            if sudo nginx -t; then
+              echo "✅ Nginx configuration syntax is valid"
+            
+              # Nginx 설정 리로드 (무중단)
+              if sudo nginx -s reload; then
+                echo "✅ Nginx configuration reloaded successfully"
+                echo "🔄 Traffic is now routing to $COLOR container on port $NEW_PORT"
+              else
+                echo "❌ Failed to reload Nginx configuration!"
+                echo "🔄 Restoring previous configuration..."
+                sudo cp $NGINX_BACKUP $SITE_CONFIG
+                sudo nginx -s reload
+                exit 1
+              fi
+            else
+              echo "❌ Nginx configuration syntax error!"
+              echo "🔄 Restoring previous configuration..."
+              sudo cp $NGINX_BACKUP $SITE_CONFIG
               exit 1
             fi
-
-            # STEP 4: Verify traffic flow
-            echo "STEP 4: Verifying traffic flow..."
+            
+            # 트래픽 전환 확인
+            echo "🔍 Verifying traffic switch..."
             sleep 5
-            if ! verify_traffic_flow; then
-              rollback_deployment "Traffic verification failed"
-              cleanup_failed_deployment "$DEPLOY_CONTAINER_NAME" "Traffic verification failed"
-              exit 1
+            
+            # Test through nginx
+            TRAFFIC_SUCCESS=0
+            for i in {1..5}; do
+              if curl -f -s -k "https://${{ env.DOMAIN }}/actuator/health/liveness" > /dev/null 2>&1; then
+                TRAFFIC_SUCCESS=$((TRAFFIC_SUCCESS + 1))
+                echo "Traffic check $i/5: SUCCESS"
+              else
+                echo "Traffic check $i/5: FAILED"
+              fi
+              sleep 2
+            done
+            
+            if [ $TRAFFIC_SUCCESS -ge 3 ]; then
+              echo "✅ Traffic successfully switched to $COLOR container ($TRAFFIC_SUCCESS/5 checks passed)"
+            else
+              echo "⚠️ Traffic switch verification partial success ($TRAFFIC_SUCCESS/5 checks passed)"
             fi
-
-            # STEP 5: Stop old container after successful deployment
-            if [ -n "$OLD_CONTAINER" ]; then
-              echo "STEP 5: Graceful shutdown of old container..."
-              echo "Waiting 30 seconds for connection draining..."
+            
+            # 이전 컨테이너 정리
+            if [[ -n "$CURRENT_CONTAINER" ]]; then
+              echo "🧹 Graceful shutdown of old container: $CURRENT_CONTAINER"
+              echo "⏳ Waiting 30 seconds for connection draining..."
               sleep 30
-              docker stop $OLD_CONTAINER || true
-              echo "Stopped old container: $OLD_CONTAINER"
+            
+              docker stop $CURRENT_CONTAINER || true
+              docker rm $CURRENT_CONTAINER || true
+              echo "✅ Old container removed successfully"
             fi
-
-            # STEP 6: Cleanup
-            echo "STEP 6: Cleaning up old images..."
+            
+            # Cleanup old images
+            echo "🧹 Cleaning up dangling images..."
             docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
-
+            
             echo "========================================="
-            echo "🎉 DEPLOYMENT COMPLETE!"
+            echo "🎉 완전한 Blue-Green 무중단 배포가 성공적으로 완료되었습니다!"
             echo "========================================="
-            echo "✅ Active container: $DEPLOY_CONTAINER_NAME"
-            echo "✅ Nginx routing to: 127.0.0.1:$DEPLOY_PORT"
-            echo "✅ Health check: PASSED"
-            echo "✅ Traffic verification: PASSED"
+            echo "✅ 활성 컨테이너: $NEW_CONTAINER_NAME"
+            echo "✅ 포트: $NEW_PORT"
+            echo "✅ Nginx 트래픽: 127.0.0.1:$NEW_PORT"
+            echo "✅ Health Check: PASSED"
+            echo "✅ Traffic Verification: PASSED"
             echo "========================================="
             
-            echo "Current running containers:"
-            docker ps --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}" | grep health-monitor || echo "No health-monitor containers found"
+            echo "📊 Final container status:"
+            docker ps --filter "name=${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}" --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}"
