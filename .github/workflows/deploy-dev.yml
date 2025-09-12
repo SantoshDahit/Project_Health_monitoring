@@ -169,7 +169,7 @@ jobs:
             # STEP 2: Health check
             echo "STEP 2: Performing health check for $COLOR container..."
             HEALTH_CHECK_URL="http://localhost:$NEW_PORT/actuator/health/liveness"
-            MAX_ATTEMPTS=10 # Reduced since your app starts fast
+            MAX_ATTEMPTS=15  # Reduced since your app starts fast
             ATTEMPT=0
             HEALTH_SUCCESS=false
 
@@ -230,7 +230,11 @@ jobs:
             echo "Nginx configuration backed up to: $NGINX_BACKUP"
             
             # Update to new upstream port
-            sudo sed -i "s/proxy_pass http:\/\/127\.0\.0\.1:[0-9]*;/proxy_pass http:\/\/127.0.0.1:$NEW_PORT;/g" $SITE_CONFIG
+            sudo sed -i "s/proxy_pass http:\/\/127\.0\.0\.1:[0-9]*\/;/proxy_pass http:\/\/127.0.0.1:$NEW_PORT\/;/g" $SITE_CONFIG
+            
+            # Verify the change was made
+            echo "Updated nginx config - checking proxy_pass line:"
+            sudo grep "proxy_pass" $SITE_CONFIG
             
             # Nginx configuration syntax check
             if sudo nginx -t; then
