@@ -230,7 +230,7 @@ jobs:
             echo "Nginx configuration backed up to: $NGINX_BACKUP"
             
             # Update to new upstream port
-            sudo sed -i "s/proxy_pass http:\/\/127\.0\.0\.1:[0-9]*\/;/proxy_pass http:\/\/127.0.0.1:$NEW_PORT\/;/g" $SITE_CONFIG
+            sudo sed -i "s/proxy_pass http:\/\/127\.0\.0\.1:[0-9]\+;/proxy_pass http:\/\/127.0.0.1:$NEW_PORT;/g" $SITE_CONFIG
             
             # Verify the change was made
             echo "Updated nginx config - checking proxy_pass line:"
