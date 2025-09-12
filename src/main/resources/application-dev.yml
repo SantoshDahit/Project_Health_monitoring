@@ -35,3 +35,6 @@ logging:
     org.hibernate.type.descriptor.sql.BasicBinder: trace
     com.querydsl: debug
     com.kayple.api: debug
+
+server:
+  port: 10010
