@@ -24,41 +24,63 @@ jobs:
     outputs:
       image_tag: ${{ steps.set_outputs.outputs.image_tag }}
     steps:
-      - uses: actions/checkout@v3
+      - name: Checkout dev branch
+        uses: actions/checkout@v3
         with:
           ref: ${{ env.PROFILE }}
-      - uses: actions/setup-java@v3
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v3
         with:
           java-version: '17'
           distribution: 'temurin'
-      - run: chmod +x gradlew
-      - run: ./gradlew clean build -x test
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build application jar
+        run: ./gradlew clean build -x test
+
       - name: Set image tags
         run: |
           DATE_TAG=$(date +'%Y.%m.%d')
           DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG.${{ github.run_number }}"
           echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
+          echo "Building Docker image with tag: $DATED_TAG"
           docker build -t $DATED_TAG .
-      - id: set_outputs
+
+      - name: Set outputs for next job
+        id: set_outputs
         run: echo "image_tag=${{ env.DATED_TAG }}" >> $GITHUB_OUTPUT
-      - uses: docker/login-action@v2
+
+      - name: Debug IMAGE_TAG
+        run: |
+          echo "DEBUG: IMAGE_TAG=${{ env.DATED_TAG }}"
+
+      - name: Docker Hub Login
+        uses: docker/login-action@v2
         with:
           username: ${{ env.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
-      - run: docker push ${{ env.DATED_TAG }}
+
+      - name: Docker Hub Publish
+        run: |
+          echo "Pushing Docker image with dated tag..."
+          docker push ${{ env.DATED_TAG }}
 
   deploy:
     runs-on: ubuntu-latest
     needs: build
     steps:
-      - uses: appleboy/ssh-action@master
+      - name: SSH Remote Commands (Blue-Green Deployment)
+        uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.DEV_PC_HOST }}
           username: ${{ secrets.DEV_PC_USERNAME }}
           password: ${{ secrets.DEV_PC_PASSWORD }}
           port: ${{ secrets.DEV_PC_SSH_PORT }}
           script: |
-            echo "🚀 Starting Blue-Green Deployment..."
+            echo "Starting Blue-Green Deployment for ${{ env.PROFILE }}..."
             
             # Docker Hub login
             echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
@@ -69,56 +91,59 @@ jobs:
             BLUE_PORT=${{ env.BLUE_HOST_PORT }}
             GREEN_PORT=${{ env.GREEN_HOST_PORT }}
             CONTAINER_PORT=${{ env.CONTAINER_PORT }}
-            
-            echo "🔍 Image to deploy: $IMAGE_TAG"
+
+            echo "DEBUG: IMAGE_TAG=$IMAGE_TAG"
             
             # Pull latest Docker image
             if [[ -z "$IMAGE_TAG" ]]; then
-              echo "❌ ERROR: IMAGE_TAG is empty! Check build step."
+              echo "ERROR: IMAGE_TAG is empty! Check build step."
               exit 1
             fi
             
-            echo "🔄 Pulling Docker image: $IMAGE_TAG..."
+            echo "Pulling Docker image: $IMAGE_TAG..."
             if docker pull $IMAGE_TAG; then
-              echo "✅ Docker Pull Successful: $IMAGE_TAG"
+              echo "Docker Pull Successful: $IMAGE_TAG"
             else
-              echo "❌ Docker Pull Failed! Check if the image exists in Docker Hub."
+              echo "Docker Pull Failed! Check if the image exists in Docker Hub."
               exit 1
             fi
             
             # Get current running containers
             CURRENT_CONTAINER=$(docker ps --filter "name=${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}" --format "{{.Names}}" | head -1)
-            
+
             if [[ -n "$CURRENT_CONTAINER" ]]; then
               CURRENT_PORT=$(docker port $CURRENT_CONTAINER | grep "$CONTAINER_PORT/tcp" | cut -d':' -f2)
-              echo "🔍 Current container [$CURRENT_CONTAINER] using port: $CURRENT_PORT"
+              echo "Current container [$CURRENT_CONTAINER] using port: $CURRENT_PORT"
             
               # 사용하지 않는 포트 선택 (Blue-Green 전환)
               if [[ "$CURRENT_PORT" == "$BLUE_PORT" ]]; then
                 NEW_PORT=$GREEN_PORT
                 COLOR="GREEN"
-                echo "🟢 Switching from BLUE($BLUE_PORT) to GREEN($GREEN_PORT)"
+                echo "Switching from BLUE($BLUE_PORT) to GREEN($GREEN_PORT)"
               else
                 NEW_PORT=$BLUE_PORT
                 COLOR="BLUE"
-                echo "🔵 Switching from GREEN($GREEN_PORT) to BLUE($BLUE_PORT)"
+                echo "Switching from GREEN($GREEN_PORT) to BLUE($BLUE_PORT)"
               fi
             else
               # 첫 번째 배포인 경우 BLUE 포트 사용
               NEW_PORT=$BLUE_PORT
               COLOR="BLUE"
-              echo "🔵 First deployment, using BLUE($BLUE_PORT)"
+              echo "First deployment, using BLUE($BLUE_PORT)"
             fi
             
-            # 새 컨테이너 실행
+            # 새 컨테이너 실행 (기존 컨테이너는 유지)
             NEW_CONTAINER_NAME="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-$COLOR"
             
+            # STEP 1: Deploy new container
+            echo "STEP 1: Deploying new $COLOR container..."
+            
             # 기존 같은 색상의 컨테이너가 있으면 제거 (컨테이너 이름 충돌 방지)
-            echo "🎯 New container will use $COLOR port: $NEW_PORT"
+            echo "New container will use $COLOR port: $NEW_PORT"
             docker stop $NEW_CONTAINER_NAME 2>/dev/null || true
             docker rm $NEW_CONTAINER_NAME 2>/dev/null || true
             
-            echo "🚀 Running new $COLOR container: $NEW_CONTAINER_NAME..."
+            echo "Running new $COLOR container: $NEW_CONTAINER_NAME..."
             
             if docker run -d --name $NEW_CONTAINER_NAME \
               -p $NEW_PORT:$CONTAINER_PORT \
@@ -128,99 +153,107 @@ jobs:
               -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
               --restart always \
               $IMAGE_TAG; then
-              echo "✅ $COLOR Container Started Successfully on port $NEW_PORT"
+              echo "SUCCESS: $COLOR Container Started Successfully on port $NEW_PORT"
             else
-              echo "❌ $COLOR Container Failed to Start!"
+              echo "ERROR: $COLOR Container Failed to Start!"
               exit 1
             fi
-            
-            echo "📊 Current running containers:"
+
+            echo "Current running containers:"
             docker ps --filter "name=${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}" --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}"
-            
-            # Extended Health Check with container status monitoring
-            echo "🏥 Starting extended health check for $COLOR container..."
+
+            # STEP 2: Health check
+            echo "STEP 2: Performing health check for $COLOR container..."
             HEALTH_CHECK_URL="http://localhost:$NEW_PORT/actuator/health/liveness"
-            MAX_ATTEMPTS=30  # 5 minutes total (10s * 30)
+            MAX_ATTEMPTS=30
             ATTEMPT=0
-            
+            HEALTH_SUCCESS=false
+
             while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
               ATTEMPT=$((ATTEMPT + 1))
-              echo "🔍 Health check attempt $ATTEMPT/$MAX_ATTEMPTS..."
+              echo "Health check attempt $ATTEMPT/$MAX_ATTEMPTS..."
             
-              # Check if container is still running first
+              # Try each health check URL until one works
+              for HEALTH_URL in "${HEALTH_URLS[@]}"; do
+                if curl -f -s "$HEALTH_URL" > /dev/null 2>&1; then
+                  echo "SUCCESS: Health check passed using $HEALTH_URL! $COLOR container is ready."
+                  HEALTH_SUCCESS=true
+                  break 2  # Break out of both loops
+                fi
+              done
+            
+              # 컨테이너가 실제로 실행 중인지 확인
               if ! docker ps -q --filter "name=$NEW_CONTAINER_NAME" | grep -q .; then
-                echo "❌ $COLOR container stopped unexpectedly!"
-                echo "📋 Container logs:"
+                echo "ERROR: $COLOR container stopped unexpectedly!"
                 docker logs $NEW_CONTAINER_NAME --tail 20
                 exit 1
               fi
             
-              # HTTP 200 응답 확인
-              if curl -f -s "$HEALTH_CHECK_URL" > /dev/null 2>&1; then
-                echo "✅ Health check passed! $COLOR container is ready."
-                break
-              fi
-            
               # Show last few log lines every 5 attempts for debugging
               if [ $((ATTEMPT % 5)) -eq 0 ]; then
-                echo "📋 Container logs (last 5 lines):"
+                echo "Container logs (last 5 lines):"
                 docker logs $NEW_CONTAINER_NAME --tail 5
+                echo "Testing health endpoints..."
+                for HEALTH_URL in "${HEALTH_URLS[@]}"; do
+                  echo "Testing: $HEALTH_URL"
+                  curl -v "$HEALTH_URL" 2>&1 | head -3 || true
+                done
               fi
             
-              echo "⏳ Waiting 10 seconds before next health check..."
+              echo "Waiting 10 seconds before next health check..."
               sleep 10
             done
-            
+
             # Health check 실패 시 롤백
-            if [ $ATTEMPT -eq $MAX_ATTEMPTS ]; then
-              echo "❌ Health check failed after $MAX_ATTEMPTS attempts!"
-              echo "📋 Full container logs:"
+            if [ "$HEALTH_SUCCESS" != "true" ]; then
+              echo "ERROR: Health check failed after $MAX_ATTEMPTS attempts!"
+              echo "Full container logs:"
               docker logs $NEW_CONTAINER_NAME --tail 50
-              echo "🔄 Rolling back - removing failed container..."
+              echo "Rolling back - removing failed container..."
               docker stop $NEW_CONTAINER_NAME || true
               docker rm $NEW_CONTAINER_NAME || true
               exit 1
             fi
             
-            # 트래픽 전환: Nginx 설정 업데이트
-            echo "🔄 Updating Nginx configuration to point to $COLOR container..."
+            # STEP 3: Switch traffic
+            echo "STEP 3: Switching nginx traffic to port $NEW_PORT..."
             
             NGINX_BACKUP="/etc/nginx/sites-available/api.health-monitoring.kayple.com.backup.$(date +%s)"
             
             # 기존 설정 백업
             sudo cp $SITE_CONFIG $NGINX_BACKUP
-            echo "✅ Nginx configuration backed up to: $NGINX_BACKUP"
+            echo "Nginx configuration backed up to: $NGINX_BACKUP"
             
-            # 새로운 포트로 설정 업데이트
+            # 새로운 upstream 포트로 설정 업데이트
             sudo sed -i "s/proxy_pass http:\/\/127\.0\.0\.1:[0-9]*;/proxy_pass http:\/\/127.0.0.1:$NEW_PORT;/g" $SITE_CONFIG
             
             # Nginx 설정 문법 검사
             if sudo nginx -t; then
-              echo "✅ Nginx configuration syntax is valid"
+              echo "SUCCESS: Nginx configuration syntax is valid"
             
               # Nginx 설정 리로드 (무중단)
               if sudo nginx -s reload; then
-                echo "✅ Nginx configuration reloaded successfully"
-                echo "🔄 Traffic is now routing to $COLOR container on port $NEW_PORT"
+                echo "SUCCESS: Nginx configuration reloaded successfully"
+                echo "Traffic is now routing to $COLOR container on port $NEW_PORT"
               else
-                echo "❌ Failed to reload Nginx configuration!"
-                echo "🔄 Restoring previous configuration..."
+                echo "ERROR: Failed to reload Nginx configuration!"
+                echo "Restoring previous configuration..."
                 sudo cp $NGINX_BACKUP $SITE_CONFIG
                 sudo nginx -s reload
                 exit 1
               fi
             else
-              echo "❌ Nginx configuration syntax error!"
-              echo "🔄 Restoring previous configuration..."
+              echo "ERROR: Nginx configuration syntax error!"
+              echo "Restoring previous configuration..."
               sudo cp $NGINX_BACKUP $SITE_CONFIG
               exit 1
             fi
             
-            # 트래픽 전환 확인
-            echo "🔍 Verifying traffic switch..."
+            # STEP 4: Verify traffic flow
+            echo "STEP 4: Verifying traffic flow..."
             sleep 5
             
-            # Test through nginx
+            # HTTPS endpoint를 통해 새 컨테이너 응답 확인
             TRAFFIC_SUCCESS=0
             for i in {1..5}; do
               if curl -f -s -k "https://${{ env.DOMAIN }}/actuator/health/liveness" > /dev/null 2>&1; then
@@ -233,35 +266,42 @@ jobs:
             done
             
             if [ $TRAFFIC_SUCCESS -ge 3 ]; then
-              echo "✅ Traffic successfully switched to $COLOR container ($TRAFFIC_SUCCESS/5 checks passed)"
+              echo "SUCCESS: Traffic verification passed ($TRAFFIC_SUCCESS/5 checks)"
             else
-              echo "⚠️ Traffic switch verification partial success ($TRAFFIC_SUCCESS/5 checks passed)"
+              echo "ERROR: Traffic verification failed ($TRAFFIC_SUCCESS/5 checks)"
+              echo "Restoring previous configuration..."
+              sudo cp $NGINX_BACKUP $SITE_CONFIG
+              sudo nginx -s reload
+              docker stop $NEW_CONTAINER_NAME || true
+              docker rm $NEW_CONTAINER_NAME || true
+              exit 1
             fi
             
-            # 이전 컨테이너 정리
+            # STEP 5: Stop old container after successful deployment
             if [[ -n "$CURRENT_CONTAINER" ]]; then
-              echo "🧹 Graceful shutdown of old container: $CURRENT_CONTAINER"
-              echo "⏳ Waiting 30 seconds for connection draining..."
-              sleep 30
+              echo "STEP 5: Graceful shutdown of old container..."
             
+              # 잠시 대기 후 기존 컨테이너 중지
+              echo "Waiting 30 seconds for connection draining..."
+              sleep 30
               docker stop $CURRENT_CONTAINER || true
               docker rm $CURRENT_CONTAINER || true
-              echo "✅ Old container removed successfully"
+            
+              echo "SUCCESS: Old container removed successfully"
             fi
             
-            # Cleanup old images
-            echo "🧹 Cleaning up dangling images..."
+            # STEP 6: Cleanup
+            echo "STEP 6: Cleaning up old images..."
             docker images -f "dangling=true" -q | xargs -r docker rmi -f || true
             
             echo "========================================="
-            echo "🎉 완전한 Blue-Green 무중단 배포가 성공적으로 완료되었습니다!"
+            echo "DEPLOYMENT COMPLETE!"
             echo "========================================="
-            echo "✅ 활성 컨테이너: $NEW_CONTAINER_NAME"
-            echo "✅ 포트: $NEW_PORT"
-            echo "✅ Nginx 트래픽: 127.0.0.1:$NEW_PORT"
-            echo "✅ Health Check: PASSED"
-            echo "✅ Traffic Verification: PASSED"
+            echo "Active container: $NEW_CONTAINER_NAME (port $NEW_PORT)"
+            echo "Health check: PASSED"
+            echo "Traffic routing: VERIFIED"
+            echo "Nginx routing to: 127.0.0.1:$NEW_PORT"
             echo "========================================="
             
-            echo "📊 Final container status:"
+            echo "Final container status:"
             docker ps --filter "name=${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}" --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}"
