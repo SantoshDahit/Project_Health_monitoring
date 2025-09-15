@@ -20,4 +20,6 @@ public interface ProjectHealthLogRepository {
 
     void deleteAllByCreatedAtBefore(LocalDateTime dateTime);
 
+    List<ProjectHealthLog> findAllLatestHealthLogs();
+
 }

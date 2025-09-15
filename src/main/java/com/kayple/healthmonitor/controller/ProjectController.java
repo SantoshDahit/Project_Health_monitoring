@@ -3,6 +3,7 @@ package com.kayple.healthmonitor.controller;
 import com.kayple.healthmonitor.dto.ProjectDto;
 import com.kayple.healthmonitor.dto.ProjectStatusDto;
 import com.kayple.healthmonitor.service.ProjectFacade;
+import com.kayple.healthmonitor.service.ProjectHealthLogService;
 import com.kayple.healthmonitor.service.ProjectService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ public class ProjectController {
 
     private final ProjectFacade projectFacade;
     private final ProjectService projectService;
+    private final ProjectHealthLogService projectHealthLogService;
 
 
     @PostMapping
@@ -33,7 +35,7 @@ public class ProjectController {
 
     @GetMapping("/status")
     public List<ProjectStatusDto> getAllProjectStatus() {
-        return projectFacade.getAllProjectsStatus();
+        return projectHealthLogService.getAllProjectsStatus();
     }
 
     @GetMapping("/status/{projectCode}")
