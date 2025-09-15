@@ -30,10 +30,16 @@ public class ProjectHealthLogQueryRepository {
     public List<ProjectHealthLog> findAllLatestHealthLogs() {
         return queryFactory
                 .selectFrom(healthLog)
-                .where(healthLog.createdAt.in(
+                .where(healthLog.code.in(
                         JPAExpressions
-                                .select(healthLog.createdAt.max())
+                                .select(healthLog.code.max())
                                 .from(healthLog)
+                                .where(healthLog.createdAt.in(
+                                        JPAExpressions
+                                                .select(healthLog.createdAt.max())
+                                                .from(healthLog)
+                                                .groupBy(healthLog.project.code)
+                                ))
                                 .groupBy(healthLog.project.code)
                 ))
                 .fetch();
