@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration scan="false">
+
+    <!-- Log Path by Profile -->
+<!--    <springProfile name="pro">-->
+<!--        <property name="LOG_PATH" value="/app/logs"/>-->
+<!--    </springProfile>-->
+
+    <springProfile name="dev">
+        <property name="LOG_PATH" value="/app/logs/dev"/>
+    </springProfile>
+
+    <springProfile name="loc">
+        <property name="LOG_PATH" value="./logs"/>
+    </springProfile>
+
+    <!-- Common log pattern -->
+<!--    <springProfile name="pro,dev,loc">-->
+    <springProfile name="dev,loc">
+        <property name="LOG_PATTERN" value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"/>
+    </springProfile>
+
+    <!-- Console Appender -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- File Appender -->
+<!--    <springProfile name="pro,dev,loc">-->
+    <springProfile name="dev,loc">
+        <!-- Application log -->
+        <appender name="APPLICATION_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>${LOG_PATH}/application.log</file>
+            <encoder>
+                <pattern>${LOG_PATTERN}</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+            <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+                <fileNamePattern>${LOG_PATH}/application.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+                <maxFileSize>200MB</maxFileSize>
+                <maxHistory>14</maxHistory>
+                <totalSizeCap>5GB</totalSizeCap>
+            </rollingPolicy>
+        </appender>
+    </springProfile>
+
+    <!-- Logger config per environment -->
+<!--    <springProfile name="pro,dev,loc">-->
+    <springProfile name="dev,loc">
+        <!-- Root logger -->
+        <root level="DEBUG">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="APPLICATION_FILE"/>
+        </root>
+<!--        <logger name="org.hibernate.SQL" level="DEBUG" additivity="true"/>-->
+
+        <logger name="org.hibernate.type.descriptor.sql.BasicBinder" level="TRACE" additivity="true"/>
+    </springProfile>
+</configuration>

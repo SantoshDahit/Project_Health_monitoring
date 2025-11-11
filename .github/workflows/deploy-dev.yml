@@ -1,0 +1,258 @@
+name: deploy-dev
+
+on:
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+
+env:
+  PROFILE: dev
+  PROJECT_NAME: health-monitor
+  APPLICATION_NAME: api
+  DOCKER_HUB_USERNAME: kayplebdev
+  CONTAINER_PORT: 10010
+  BLUE_PORT: 10010
+  GREEN_PORT: 10011
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.set_outputs.outputs.image_tag }}
+    steps:
+      - name: Checkout dev branch
+        uses: actions/checkout@v3
+        with:
+          ref: ${{ env.PROFILE }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v3
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build application jar
+        run: ./gradlew clean build -x test
+
+      - name: Set image tags
+        run: |
+          DATE_TAG=$(date +'%Y.%m.%d')
+          DATED_TAG="${{ env.DOCKER_HUB_USERNAME }}/${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}:${{ env.PROFILE }}.$DATE_TAG.${{ github.run_number }}"
+          echo "DATED_TAG=$DATED_TAG" >> $GITHUB_ENV
+          echo "Building Docker image with tag: $DATED_TAG"
+          docker build -t $DATED_TAG .
+
+      - name: Set outputs for next job
+        id: set_outputs
+        run: echo "image_tag=${{ env.DATED_TAG }}" >> $GITHUB_OUTPUT
+
+      - name: Debug IMAGE_TAG
+        run: |
+          echo "DEBUG: IMAGE_TAG=${{ env.DATED_TAG }}"
+
+      - name: Docker Hub Login
+        uses: docker/login-action@v2
+        with:
+          username: ${{ env.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
+
+      - name: Docker Hub Publish
+        run: |
+          echo "Pushing Docker image with dated tag..."
+          docker push ${{ env.DATED_TAG }}
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: SSH Remote Commands (Blue-Green Deployment)
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.DEV_PC_HOST }}
+          username: ${{ secrets.DEV_PC_USERNAME }}
+          password: ${{ secrets.DEV_PC_PASSWORD }}
+          port: ${{ secrets.DEV_PC_SSH_PORT }}
+          script: |
+            echo "Deploying new container for ${{ env.PROFILE }}..."
+            
+            # Docker Hub login
+            echo "${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}" | docker login -u "${{ env.DOCKER_HUB_USERNAME }}" --password-stdin
+            
+            # Variables
+            IMAGE_TAG="${{ needs.build.outputs.image_tag }}"
+            echo "DEBUG: IMAGE_TAG=$IMAGE_TAG"
+            
+            # Pull latest Docker image
+            if [[ -z "$IMAGE_TAG" ]]; then
+              echo "ERROR: IMAGE_TAG is empty! Check build step."
+              exit 1
+            fi
+            
+            echo "Pulling Docker image: $IMAGE_TAG..."
+            if docker pull $IMAGE_TAG; then
+              echo "Docker Pull Successful: $IMAGE_TAG"
+            else
+              echo "Docker Pull Failed! Check if the image exists in Docker Hub."
+              exit 1
+            fi
+            
+            # Start Blue-Green deployment
+            BLUE_PORT=${{ env.BLUE_PORT }}
+            GREEN_PORT=${{ env.GREEN_PORT }}  
+            CONTAINER_PORT=${{ env.CONTAINER_PORT }}
+            
+            CURRENT_CONTAINER=$(docker ps --filter "name=${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}" --format "{{.Names}}" | head -1)
+
+            if [[ -n "$CURRENT_CONTAINER" ]]; then
+              CURRENT_PORT=$(docker port $CURRENT_CONTAINER | grep "$CONTAINER_PORT/tcp" | cut -d':' -f2)
+              echo "Current container [$CURRENT_CONTAINER] using port: $CURRENT_PORT"
+            
+              # Select unused port for Blue-Green switch
+              if [[ "$CURRENT_PORT" == "$BLUE_PORT" ]]; then
+                NEW_PORT=$GREEN_PORT
+                COLOR="GREEN"
+                echo "Switching from BLUE($BLUE_PORT) to GREEN($GREEN_PORT)"
+              else
+                NEW_PORT=$BLUE_PORT
+                COLOR="BLUE"
+                echo "Switching from GREEN($GREEN_PORT) to BLUE($BLUE_PORT)"
+              fi
+            else
+              # First deployment - use BLUE port
+              NEW_PORT=$BLUE_PORT
+              COLOR="BLUE"
+              echo "First deployment, using BLUE($BLUE_PORT)"
+            fi
+            
+            # Run new container (keep existing container running)
+            NEW_CONTAINER_NAME="${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}-$COLOR"
+            
+            # Remove existing container with same color to prevent name conflicts
+            echo "New container will use $COLOR port: $NEW_PORT"
+            docker stop $NEW_CONTAINER_NAME 2>/dev/null || true
+            docker rm $NEW_CONTAINER_NAME 2>/dev/null || true
+            
+            echo "Running new $COLOR container: $NEW_CONTAINER_NAME..."
+            
+            if docker run -d --name $NEW_CONTAINER_NAME \
+              -p $NEW_PORT:$CONTAINER_PORT \
+              -e SPRING_PROFILES_ACTIVE=${{ env.PROFILE }} \
+              -e "EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}" \
+              -e "SLACK_WEBHOOK_URL=${{ secrets.SLACK_WEBHOOK_URL }}" \
+              -v /home/kayple/kayple/logs/healthMonitoring/dev:/app/logs/dev \
+              --restart always \
+              $IMAGE_TAG; then
+              echo "$COLOR Container Started Successfully on port $NEW_PORT"
+            else
+              echo "$COLOR Container Failed to Start!"
+              exit 1
+            fi
+
+            echo "Current running containers:"
+            docker ps --filter "name=${{ env.PROJECT_NAME }}-${{ env.APPLICATION_NAME }}-${{ env.PROFILE }}" --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}"
+
+            echo "Blue-Green Deployment completed! New $COLOR container is running on port $NEW_PORT"
+            
+            # Health Check - wait until new container is fully ready
+            echo "Starting health check for $COLOR container..."
+            HEALTH_CHECK_URL="http://localhost:$NEW_PORT/actuator/health/liveness"
+            MAX_ATTEMPTS=30
+            ATTEMPT=0
+
+            while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+              ATTEMPT=$((ATTEMPT + 1))
+              echo "Health check attempt $ATTEMPT/$MAX_ATTEMPTS..."
+            
+              # HTTP 200 response check
+              if curl -f -s "$HEALTH_CHECK_URL" > /dev/null 2>&1; then
+                echo "Health check passed! $COLOR container is ready."
+                break
+              fi
+            
+              # Check if container is actually running
+              if ! docker ps -q --filter "name=$NEW_CONTAINER_NAME" | grep -q .; then
+                echo "$COLOR container stopped unexpectedly!"
+                docker logs $NEW_CONTAINER_NAME --tail 20
+                exit 1
+              fi
+            
+              echo "Waiting 10 seconds before next health check..."
+              sleep 10
+            done
+
+            # Health check failure - rollback
+            if [ $ATTEMPT -eq $MAX_ATTEMPTS ]; then
+              echo "Health check failed after $MAX_ATTEMPTS attempts!"
+              echo "Container logs:"
+              docker logs $NEW_CONTAINER_NAME --tail 20
+              echo "Rolling back - removing failed container..."
+              docker stop $NEW_CONTAINER_NAME || true
+              docker rm $NEW_CONTAINER_NAME || true
+              exit 1
+            fi
+            
+            # Traffic switch: Update Nginx configuration
+            echo "Updating Nginx configuration to point to $COLOR container..."
+            
+            # Nginx config file path
+            NGINX_CONF="/etc/nginx/sites-available/api.health-monitoring.kayple.com"
+            NGINX_BACKUP="/etc/nginx/sites-available/api.health-monitoring.kayple.com.backup.$(date +%s)"
+            
+            # Backup existing configuration
+            sudo cp $NGINX_CONF $NGINX_BACKUP
+            echo "Nginx configuration backed up to: $NGINX_BACKUP"
+            
+            # Update to new upstream port
+            sudo sed -i "s/proxy_pass http:\/\/127\.0\.0\.1:[0-9]*;/proxy_pass http:\/\/127.0.0.1:$NEW_PORT;/g" $NGINX_CONF
+            
+            # Nginx configuration syntax check
+            if sudo nginx -t; then
+              echo "Nginx configuration syntax is valid"
+            
+              # Reload Nginx configuration (zero downtime)
+              if sudo nginx -s reload; then
+                echo "Nginx configuration reloaded successfully"
+                echo "Traffic is now routing to $COLOR container on port $NEW_PORT"
+              else
+                echo "Failed to reload Nginx configuration!"
+                echo "Restoring previous configuration..."
+                sudo cp $NGINX_BACKUP $NGINX_CONF
+                sudo nginx -s reload
+                exit 1
+              fi
+            else
+              echo "Nginx configuration syntax error!"
+              echo "Restoring previous configuration..."
+              sudo cp $NGINX_BACKUP $NGINX_CONF
+              exit 1
+            fi
+            
+            # Traffic switch verification
+            echo "Verifying traffic switch..."
+            sleep 5
+            
+            # Test new container response through HTTPS endpoint
+            if curl -f -s -k "https://api.health-monitoring.kayple.com/actuator/health/liveness" > /dev/null 2>&1; then
+              echo "Traffic successfully switched to $COLOR container"
+            else
+              echo "Traffic switch verification failed, but continuing..."
+            fi
+            
+            # Remove old container after successful deployment
+            if [[ -n "$CURRENT_CONTAINER" ]]; then
+              echo "Removing old container: $CURRENT_CONTAINER"
+            
+              # Wait briefly then stop old container
+              sleep 10
+              docker stop $CURRENT_CONTAINER || true
+              docker rm $CURRENT_CONTAINER || true
+            
+              echo "Old container removed successfully"
+            fi
+            
+            echo "Complete Blue-Green deployment successful!"
+            echo "Active container: $NEW_CONTAINER_NAME (port $NEW_PORT)"

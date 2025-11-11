@@ -1,0 +1,9 @@
+spring:
+  application:
+    name: health-monitor
+
+  profiles:
+    default: local
+    group:
+      local: common,local
+      dev: common,dev
